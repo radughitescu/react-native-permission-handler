@@ -50,6 +50,10 @@ Run this once, before the first render. The other Expo permissions still work as
 The hooks and gates need no change. After a restart, `check()` finds `blocked`, and the state becomes
 `blockedPrompt`.
 
+**Gotcha:** the gate offers Settings in two cases in which iOS could still ask: after the user has
+reset "Location & Privacy" in the iOS settings, and when the first request showed no dialog because the
+user had chosen "Allow Once".
+
 `react-native-permissions` 5.5.3 and later remember the request by themselves, so
 `Permissions.LOCATION_ALWAYS` needs no such entry.
 

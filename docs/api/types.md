@@ -1,6 +1,6 @@
 # Types
 
-All types are exported from the main entry point:
+The types of the hooks and components are exported from the main entry point, among them:
 
 ```ts
 import type {
@@ -26,9 +26,9 @@ What an engine reports, and what `check()` and `request()` resolve with.
 |-------|---------|
 | `"granted"` | Full access. |
 | `"limited"` | Access to the photos or contacts that the user selected: photos on iOS 14 and later, contacts on iOS 18 and later, and with Expo modules also photos on Android 14 and later. |
-| `"denied"` | No access, and the system dialog can still be shown. This is also the status before the first request. |
+| `"denied"` | No access, and the system dialog can still be shown. This is also the status before the first request. On Android, a check with `react-native-permissions` gives this answer even when the dialog no longer appears. |
 | `"blocked"` | No access, and the dialog no longer appears. Only Settings can change it. |
-| `"unavailable"` | The device does not have the feature, the system restricts it, or no installed module handles the permission. |
+| `"unavailable"` | The device does not have the feature, or no installed module handles the permission. When iOS restricts a permission, for example through Screen Time, `react-native-permissions` reports `unavailable`, and Expo modules report `blocked`. |
 
 ## `PermissionFlowState`
 
@@ -67,7 +67,7 @@ transition("blockedPrompt", { type: "OPEN_SETTINGS" }); // "openingSettings"
 |-------|---------|
 | `CHECK` | Start to read the status. |
 | `CHECK_RESULT` with `status` | The status was read. |
-| `REQUEST` | Open the dialog, from any state without access. |
+| `REQUEST` | Open the dialog, from any state except `granted`, `limited`, and `unavailable`. |
 | `PRE_PROMPT_CONFIRM` | Open the dialog from the pre-prompt. |
 | `PRE_PROMPT_DISMISS` | The pre-prompt was dismissed. |
 | `REQUEST_RESULT` with `status` and optional `justDenied` | The dialog was answered. `justDenied: true` leads a `blocked` answer to the state `blocked` instead of `blockedPrompt`. |
@@ -75,7 +75,7 @@ transition("blockedPrompt", { type: "OPEN_SETTINGS" }); // "openingSettings"
 | `SETTINGS_RETURN` | The user returned from Settings. |
 | `RECHECK_RESULT` with `status` | The status was read after the return. |
 | `BLOCKED_PROMPT_DISMISS` | The blocked prompt was dismissed. |
-| `SYNC` with `status` | The status is known from elsewhere, such as another component. |
+| `SYNC` with `status` | The status is known from elsewhere, such as another component. While the dialog is open, only access changes the state. |
 | `REFRESH` | Ask again from a state that has an answer. |
 | `RESET` | Return to `idle`, from any state. |
 
@@ -88,7 +88,7 @@ always there, and empty when the engine has nothing to report.
 
 | Field | Meaning |
 |-------|---------|
-| `locationAccuracy` | `"full"` or `"reduced"`, with `expo-location` only: on iOS from Expo SDK 55, and on Android 12 and later. See [precise or approximate location](../recipes/location-accuracy.md). |
+| `locationAccuracy` | `"full"` or `"reduced"`, with `expo-location` only: on iOS from Expo SDK 55, and on Android. See [precise or approximate location](../recipes/location-accuracy.md). |
 
 ## `Permissions` constants
 
@@ -136,7 +136,7 @@ Some features need several native permissions, and which ones depends on the pla
 | Bundle | iOS | Android |
 |--------|-----|---------|
 | `BLUETOOTH` | `BLUETOOTH` | Android 12 and later: `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`. Earlier: `ACCESS_FINE_LOCATION`. |
-| `LOCATION_BACKGROUND` | `LOCATION_WHEN_IN_USE` | `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` |
+| `LOCATION_BACKGROUND` | `LOCATION_WHEN_IN_USE` | Android 10 and later: `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`. Earlier: `ACCESS_FINE_LOCATION`. |
 | `CALENDARS_WRITE_ONLY` | iOS 17 and later: `CALENDARS_WRITE_ONLY`. Earlier: `CALENDARS`. | `WRITE_CALENDAR` |
 
 `/expo` has `LOCATION_BACKGROUND` only: `locationForeground`, `locationBackground`.

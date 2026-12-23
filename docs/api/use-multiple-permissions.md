@@ -122,9 +122,9 @@ and so does this library.
 |-------|------|-------------|
 | `permissions` | `MultiPermissionEntry[]` | The entries, in the order in which to ask. The list may change between renders. |
 | `strategy` | `"sequential" \| "parallel"` | What happens after a "no". See [above](#how-a-run-works). |
-| `engine` | `PermissionEngine` | Default: see [which engine is used](./engines.md#which-engine-is-used). |
+| `engine` | `PermissionEngine` | The engine for this hook. Create it once, outside of the component. Default: see [which engine is used](./engines.md#which-engine-is-used). |
 | `autoCheck` | `boolean` | Default `true`: reads the status of every entry when the component mounts. No prompt opens before `request()`. |
-| `onAllGranted` | `() => void` | Runs at the end of a run when every entry has full or limited access. |
+| `onAllGranted` | `() => void` | Runs at the end of a run when every entry has full or limited access. Without a run, it runs when an entry gets the last missing access, for example through its handler or in Settings. |
 | `requestTimeout`, `onTimeout`, `debug` | | As in [`usePermissionHandler`](./use-permission-handler.md#permissionhandlerconfig). |
 
 ### `MultiPermissionEntry`
@@ -139,6 +139,8 @@ and so does this library.
 | `onDeny` | `() => void` | The user dismissed a prompt, or refused in the dialog and can be asked again. |
 | `onBlock` | `() => void` | The entry is blocked when a run starts, or its request ended in `blocked`. |
 | `onSettingsReturn` | `(granted: boolean) => void` | The user returned from Settings, and the status was read again. |
+
+The check on mount runs no callback.
 
 Every key must be unique. With duplicates, only the first entry counts, and development builds log
 a warning. Set an `id` when two features map to the same native permission.

@@ -74,8 +74,9 @@ counts as precise.
 ## With `react-native-permissions` on Android
 
 `Permissions.LOCATION_WHEN_IN_USE` is the precise permission on Android. A user who chooses
-"Approximate" refuses it, and the state becomes `blocked`. If an approximate location is good enough
-for your feature, ask for that one instead:
+"Approximate" refuses it, and the state becomes `blocked`. A later request can still offer the precise
+location. Some releases of Android 12 ignore a request for the precise permission alone. If an
+approximate location is good enough for your feature, ask for that one instead:
 
 ```ts
 import { Platform } from "react-native";

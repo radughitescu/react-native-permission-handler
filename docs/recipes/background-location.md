@@ -1,11 +1,11 @@
 # Recipe: background location
 
 **Problem.** A running app draws the route on a map, and should keep recording while the screen is
-off. Both systems give background access only to apps that already have location access, and both
-stores look closely at how you ask for it.
+off. That takes access to the location in the background, and both stores look closely at how you ask
+for it.
 
-**Solution.** Ask in two steps. The screen asks for location when it opens. Background access is a
-card on that screen, which the user can ignore.
+**Solution.** Ask in two steps, on both systems. The screen asks for location when it opens.
+Background access is a card on that screen, which the user can ignore.
 
 ## What you'll use
 
@@ -49,7 +49,7 @@ function BackgroundCard() {
       }}
       blockedPrompt={{
         title: "Recording stops when the screen is off",
-        message: "You can allow location access all the time in Settings.",
+        message: 'You can change location access to "Always" or "All the time" in Settings.',
       }}
       renderPrePrompt={({ config, onConfirm }) => (
         <View>
@@ -97,6 +97,7 @@ Background access has to be declared in the app config:
 | iOS | The dialog with "Allow Once" and "Allow While Using App" | A dialog with "Keep Only While Using" and "Change to Always Allow" |
 | Android 11 and later | The location dialog | A settings page with "Allow all the time" |
 | Android 10 | The location dialog | A dialog with "Allow all the time" |
+| Android 9 and earlier | The location dialog | Nothing, because location access includes the background |
 
 **Gotcha:** after "Allow Once", iOS ignores the request for background access. Nothing appears, and
 the card goes away until the screen opens again.
@@ -111,11 +112,12 @@ before you submit.
 
 Use `Permissions.LOCATION_WHEN_IN_USE` and `Permissions.LOCATION_ALWAYS` from
 `react-native-permission-handler/rnp` as names. On iOS, the second step needs
-`react-native-permissions` 5.5.3 or later.
+`react-native-permissions` 5.5.3 or later. On Android 9 and earlier, `LOCATION_ALWAYS` is
+`unavailable`, so leave the second step out there.
 
 `Permissions.BUNDLES.LOCATION_BACKGROUND` is the list for
 [`useMultiplePermissions`](../api/use-multiple-permissions.md), when you want to ask for both in one
-go. On iOS, the list from `/rnp` holds the first step only.
+go. The list from `/rnp` holds the first step only on iOS, and on Android 9 and earlier.
 
 ## See also
 

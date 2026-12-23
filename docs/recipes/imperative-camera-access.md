@@ -5,7 +5,7 @@ photo, a receipt. A `PermissionGate` around the form would remove the form, and 
 into it, while it asks for access.
 
 **Solution.** Use `usePermissionHandler` and call `request()` from the button. The form stays
-mounted, and only the prompt for Settings is added to the screen when it is needed.
+mounted, and only the blocked prompt, which offers Settings, is added when it is needed.
 
 ## What you'll use
 
@@ -64,10 +64,10 @@ from the button: call `check()` instead of `request()`, and render
    Android. Nothing else opens, and the form is still there.
 2. The user taps the button again. Android shows the dialog once more. On iOS the dialog no longer
    appears, so the prompt offers to open Settings.
-3. The user returns from Settings. The hook reads the status again, and `isGranted` becomes `true`.
+3. The user turns the camera on in Settings and returns. On Android, the hook reads the status again,
+   and `isGranted` becomes `true`. iOS restarts the app, and the next tap finds the access.
 
-**Gotcha:** iOS restarts your app when the user changes camera access in Settings. Save the form if
-its content must survive that.
+**Gotcha:** because of that restart, save the form if its content must survive a visit to Settings.
 
 **Important:** keep the other way to finish the step, such as the upload button. Apple asks for an
 alternative for people who refuse. See [permission requests and App Review](../guides/app-review.md).

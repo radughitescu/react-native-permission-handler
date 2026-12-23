@@ -1,7 +1,8 @@
 # Recipe: speech recognition
 
 **Problem.** On iOS, turning speech into text takes two permissions: the microphone, and speech
-recognition. With only one of them, the feature fails. Android needs the microphone only.
+recognition. With only one of them, recognition through Apple's servers fails. Android needs the
+microphone only.
 
 **Solution.** With Expo, register `expo-speech-recognition` under a name of your choice. It asks for
 everything that the platform needs, and answers with one status. With `react-native-permissions`,
@@ -90,7 +91,7 @@ another question.
 ## Usage texts
 
 iOS shows two texts of yours in the dialogs: `NSMicrophoneUsageDescription` and
-`NSSpeechRecognitionUsageDescription`. The app crashes when one is missing. See
+`NSSpeechRecognitionUsageDescription`. When one is missing, the app cannot ask. See
 [usage texts](../guides/ios-privacy-manifest.md#usage-texts).
 
 ## See also

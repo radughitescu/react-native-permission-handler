@@ -61,6 +61,7 @@ import { View } from "react-native";
 import {
   DefaultBlockedPrompt,
   DefaultPrePrompt,
+  type PermissionStatus,
   usePermissionHandler,
 } from "react-native-permission-handler";
 
@@ -69,17 +70,20 @@ export function VoiceNoteIcon({ startRecording }: { startRecording: () => void }
     permission: "microphone",
     autoCheck: false,
     skipPrePrompt: "android",
-    onGrant: startRecording,
   });
+
+  async function recordAfter(answer: Promise<PermissionStatus>) {
+    if ((await answer) === "granted") startRecording();
+  }
 
   return (
     <View>
-      <MicrophoneIcon onPress={microphone.isGranted ? startRecording : microphone.check} />
+      <MicrophoneIcon onPress={() => recordAfter(microphone.check())} />
       <DefaultPrePrompt
         visible={microphone.state === "prePrompt"}
         title="Voice notes"
         message="The microphone records the voice notes that you send."
-        onConfirm={microphone.request}
+        onConfirm={() => recordAfter(microphone.request())}
         onCancel={microphone.dismiss}
       />
       <DefaultBlockedPrompt
@@ -94,8 +98,8 @@ export function VoiceNoteIcon({ startRecording }: { startRecording: () => void }
 }
 ```
 
-**Gotcha:** `onGrant` runs once per grant. A `check()` that finds the same access again does not call
-it, so the button starts later recordings itself.
+**Gotcha:** do not start the recording in `onGrant`. It also runs when another component gets the
+microphone, and when the user comes back from Settings.
 
 ## See also
 

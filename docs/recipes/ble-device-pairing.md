@@ -50,7 +50,7 @@ export function PairingScreen() {
       <DefaultBlockedPrompt
         visible={scan.state === "blockedPrompt"}
         title="Your device can't be found"
-        message="You can turn on access to nearby devices in Settings."
+        message="You can change what this app may use in Settings."
         onOpenSettings={scan.openSettings}
         onDismiss={scan.dismissBlocked}
       />

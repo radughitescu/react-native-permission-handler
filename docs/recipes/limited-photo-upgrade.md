@@ -130,7 +130,7 @@ waits until it is gone before it calls `onUpgrade`. With a `Modal` of your own, 
 |---|----------------------|----------------------------|
 | Permission | `"mediaLibrary"` | `Permissions.PHOTO_LIBRARY` from `/rnp` |
 | iOS 14 and later | Resolves when the picker opens. | Resolves when the picker closes, so you need no listener. |
-| Android 14 and later | Opens the system dialog again. The user can also allow all photos there. | Does not report `limited`. A selection counts as a refusal. |
+| Android 14 and later | Opens the system dialog again. The user can also allow all photos there. | Does not report `limited`. With `READ_MEDIA_VISUAL_USER_SELECTED` in the manifest, a selection counts as a refusal. Without it, the status is `granted` until some time after the app goes to the background. |
 
 `requestFullAccess()` throws on older systems. The status is never `limited` there, so the button
 does not appear.

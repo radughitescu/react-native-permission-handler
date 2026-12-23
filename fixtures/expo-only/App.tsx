@@ -7,7 +7,10 @@ export default function App() {
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
       <PermissionGate
         permission={Permissions.CAMERA}
-        prePrompt={{ title: "Scan documents", message: "The camera is used to scan documents." }}
+        prePrompt={{
+          title: "Scan documents",
+          message: "The app uses the camera to scan documents.",
+        }}
         blockedPrompt={{
           title: "Camera is off",
           message: "You can turn on camera access in Settings.",

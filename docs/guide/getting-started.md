@@ -1,13 +1,13 @@
 # Getting Started
 
 The library adds three things around the system permission dialog: an explanation before it, a way
-back through Settings when access is off, and a status that stays correct while your app runs.
+back through Settings when access is off, and a fresh status when the user returns.
 
 ## Installation
 
 ### Expo
 
-Install the Expo module of each feature that you use. There is nothing to configure.
+Install the Expo module of each feature that you use. The library itself needs no configuration.
 
 ```bash
 npx expo install react-native-permission-handler expo-camera
@@ -25,7 +25,7 @@ Set the usage texts for iOS in `app.json`, through the config plugin of each mod
     "plugins": [
       [
         "expo-camera",
-        { "cameraPermission": "The camera is used to read QR codes." }
+        { "cameraPermission": "The app uses the camera to read QR codes." }
       ]
     ]
   }
@@ -41,7 +41,7 @@ Install `react-native-permissions` and follow its
 npm install react-native-permission-handler react-native-permissions
 ```
 
-Use the `Permissions` constants. They resolve to the right native name on each platform:
+Use the `Permissions` constants. They resolve to the native name of each platform:
 
 ```ts
 import { Permissions } from "react-native-permission-handler/rnp";
@@ -62,7 +62,7 @@ export function QRScannerScreen() {
       permission="camera"
       prePrompt={{
         title: "Scan QR codes",
-        message: "The camera is used to read QR codes.",
+        message: "The app uses the camera to read QR codes.",
       }}
       blockedPrompt={{
         title: "Camera is off",
@@ -80,7 +80,7 @@ export function QRScannerScreen() {
 2. If the user was not asked yet, the pre-prompt explains why. "Continue" opens the system dialog.
 3. If the user refuses there, the fallback shows, and no other prompt follows.
 4. If access is off, a prompt offers to open Settings. The status is checked when the user
-   returns.
+   returns. On Android, the pre-prompt can open first.
 
 ## With `usePermissionHandler`
 
@@ -97,7 +97,7 @@ import {
 
 const prePrompt = {
   title: "Scan QR codes",
-  message: "The camera is used to read QR codes.",
+  message: "The app uses the camera to read QR codes.",
 };
 const blockedPrompt = {
   title: "Camera is off",
@@ -108,7 +108,7 @@ export function QRScannerScreen() {
   const camera = usePermissionHandler({ permission: "camera", autoCheck: false });
 
   if (camera.isGranted) return <QRScanner />;
-  if (camera.isUnavailable) return <Text>This device has no camera.</Text>;
+  if (camera.isUnavailable) return <Text>The camera cannot be used on this device.</Text>;
 
   return (
     <View>
@@ -130,8 +130,8 @@ export function QRScannerScreen() {
 }
 ```
 
-With `autoCheck: false` nothing happens until the user taps the button. Without it, the hook
-checks the permission when the screen opens.
+With `autoCheck: false`, the hook waits for the tap. By default, it checks the permission when the
+screen opens.
 
 **Important:** the hook never renders anything by itself. A screen that ignores the `prePrompt` and
 `blockedPrompt` states has no way forward for the user.

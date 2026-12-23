@@ -3,7 +3,7 @@ import { defineConfig } from "vitepress";
 export default defineConfig({
   title: "react-native-permission-handler",
   description:
-    "Permission flows for React Native and Expo: pre-prompts that follow the App Review guidelines, recovery through Settings, and one status for the whole app.",
+    "Permission flows for React Native and Expo: a pre-prompt before the system dialog, a way back through Settings, and a fresh status when the user returns.",
   base: "/react-native-permission-handler/",
   cleanUrls: true,
   lastUpdated: true,
@@ -57,7 +57,7 @@ export default defineConfig({
               { text: "Voice Notes", link: "/recipes/voice-note-composer" },
               { text: "Limited Photo Access", link: "/recipes/limited-photo-upgrade" },
               { text: "Limited Contacts Access", link: "/recipes/limited-contacts" },
-              { text: "Location Accuracy", link: "/recipes/location-accuracy" },
+              { text: "Precise or Approximate Location", link: "/recipes/location-accuracy" },
             ],
           },
           {

@@ -17,8 +17,7 @@ The hooks and the gate already handle a dialog that was closed without an answer
 Turn the option on when at least one of these is true:
 
 - You call the engine yourself, without the hooks.
-- You want the prompt for Settings right away when the user has turned off notifications in this
-  session.
+- You want the blocked prompt right away when the user has turned off notifications in this session.
 - You ask for the constant `android.permission.POST_NOTIFICATIONS`. The name `"notifications"` works
   without the option.
 
@@ -55,8 +54,8 @@ was before a restart. The status is `denied`, and the next request ends in `bloc
 ## Photo library on iOS
 
 `normalizePhotoLibrary` is a separate option for iOS. It reports `blocked` instead of `unavailable`
-for `Permissions.PHOTO_LIBRARY` and `Permissions.PHOTO_LIBRARY_ADD_ONLY`, so the user gets the way
-to Settings when iOS restricts access to photos.
+for `Permissions.PHOTO_LIBRARY` and `Permissions.PHOTO_LIBRARY_ADD_ONLY`, so the blocked prompt
+opens. The settings page of your app cannot lift a restriction by Screen Time or a company profile.
 
 ```ts
 setDefaultEngine(createRNPEngine({ normalizePhotoLibrary: true }));
@@ -67,8 +66,8 @@ setDefaultEngine(createRNPEngine({ normalizePhotoLibrary: true }));
 Some versions of React Native can lose the answer to a request on Android 16
 ([react-native#53887](https://github.com/react/react-native/issues/53887), fixed in 0.80.3, 0.81.5,
 and 0.83.0). On Android 16 and later, a request therefore ends after five seconds without an answer.
-The time during which a dialog is open does not count. The state becomes `blockedPrompt`, and
-`onTimeout` runs.
+The time during which a dialog is open does not count. If a check then finds no access, the state
+becomes `blockedPrompt`, and `onTimeout` runs.
 
 This works without `normalizeAndroid` and with every engine. Change the time with
 [`requestTimeout`](../api/use-permission-handler.md#permissionhandlerconfig), or turn it off with

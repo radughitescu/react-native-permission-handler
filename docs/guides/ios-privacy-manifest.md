@@ -1,12 +1,13 @@
 # Usage texts and privacy manifest
 
 Two files describe how an iOS app uses private data. `Info.plist` holds the texts that the system
-dialogs show. `PrivacyInfo.xcprivacy`, the privacy manifest, is for App Review.
+dialogs show. App Store Connect checks the second one, the privacy manifest
+`PrivacyInfo.xcprivacy`, when you upload the app.
 
 ## Usage texts
 
-iOS shows a text of yours in every permission dialog. Without the text, the app crashes when it asks
-for the permission.
+iOS shows a text of yours in every permission dialog except the one for notifications. Without the
+text, no dialog appears: the app crashes, or the permission counts as refused.
 
 | Permission | Key in `Info.plist` | Option of the Expo config plugin |
 |------------|---------------------|----------------------------------|
@@ -18,20 +19,20 @@ for the permission.
 | Background location | `NSLocationAlwaysAndWhenInUseUsageDescription`, in addition to the one above | `locationAlwaysAndWhenInUsePermission` of `expo-location` |
 | Contacts | `NSContactsUsageDescription` | `contactsPermission` of `expo-contacts` |
 | Calendar | `NSCalendarsFullAccessUsageDescription` | `calendarPermission` of `expo-calendar` |
-| Calendar, add only | `NSCalendarsWriteOnlyAccessUsageDescription` | `writeOnlyCalendarPermission` of `expo-calendar` |
+| Calendar, add only | `NSCalendarsWriteOnlyAccessUsageDescription` | `writeOnlyCalendarPermission` of `expo-calendar`, together with `writeOnlyAccess: true` |
 | Reminders | `NSRemindersFullAccessUsageDescription` | `remindersPermission` of `expo-calendar` |
 | Tracking | `NSUserTrackingUsageDescription` | `userTrackingPermission` of `expo-tracking-transparency` |
 | Motion | `NSMotionUsageDescription` | `motionPermission` of `expo-sensors` |
 | Bluetooth | `NSBluetoothAlwaysUsageDescription` | |
-| Speech recognition | `NSSpeechRecognitionUsageDescription` | |
+| Speech recognition | `NSSpeechRecognitionUsageDescription` | `speechRecognitionPermission` of `expo-speech-recognition` |
 | Music library | `NSAppleMusicUsageDescription` | |
-| Face ID | `NSFaceIDUsageDescription` | |
+| Face ID | `NSFaceIDUsageDescription` | `faceIDPermission` of `expo-local-authentication` |
 | Siri | `NSSiriUsageDescription` | |
 
 If your app still runs on iOS 16, also add `NSCalendarsUsageDescription` and
-`NSRemindersUsageDescription`. Notifications need no text.
+`NSRemindersUsageDescription`. The plugin of `expo-calendar` does that for you.
 
-Say what the user gets, in one sentence: "The camera is used to read QR codes." The
+Say what the app does, in one active sentence: "The app uses the camera to read QR codes." The
 [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#data-collection-and-storage)
 (5.1.1) ask for texts that "clearly and completely describe your use of the data". The default texts
 of the Expo plugins, such as "Allow $(PRODUCT_NAME) to access your camera", do not do that.
@@ -43,7 +44,7 @@ In an Expo app, set the texts in the app config and build the app again:
   "plugins": [
     [
       "expo-camera",
-      { "cameraPermission": "The camera is used to read QR codes." }
+      { "cameraPermission": "The app uses the camera to read QR codes." }
     ]
   ]
 }
@@ -51,10 +52,12 @@ In an Expo app, set the texts in the app config and build the app again:
 
 **Gotcha:** `false` instead of a text removes the key from the whole app, not only for that plugin.
 With `microphonePermission: false` for `expo-camera`, the text of `expo-audio` can disappear, and the
-app crashes when it asks for the microphone.
+app can no longer ask for the microphone.
 
-With `react-native-permissions`, each permission also has to be listed in
-[`setup_permissions`](https://github.com/zoontek/react-native-permissions#ios) in the `Podfile`.
+With `react-native-permissions`, each permission also has to be listed. The
+[setup steps](https://github.com/zoontek/react-native-permissions#ios) name the place:
+`setup_permissions` in the `Podfile`, or `ios/react-native-permissions.json` with Swift Package
+Manager. In an Expo app, use the option `iosPermissions` of its config plugin.
 
 ## Privacy manifest
 

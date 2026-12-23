@@ -37,7 +37,7 @@ export function QRScannerScreen() {
       />
       <Modal visible={prompt === "explain"} transparent>
         <Text>Scan QR codes</Text>
-        <Text>The camera is used to read QR codes.</Text>
+        <Text>The app uses the camera to read QR codes.</Text>
         <Button
           title="Continue"
           onPress={() => {
@@ -82,7 +82,7 @@ export function QRScannerScreen() {
       permission="camera"
       prePrompt={{
         title: "Scan QR codes",
-        message: "The camera is used to read QR codes.",
+        message: "The app uses the camera to read QR codes.",
       }}
       blockedPrompt={{
         title: "Camera is off",
@@ -100,8 +100,6 @@ export function QRScannerScreen() {
 
 - **A dialog closed without an answer.** Android reports it like a final refusal. The first version
   then sends the user to Settings, although the dialog can be shown again.
-- **Two requests at once.** Android handles one permission request at a time. The library lets the
-  second one wait for the first.
 - **Several components with the same permission.** Each one keeps its own status, so a grant in one
   screen does not reach the others.
 - **A request that never ends.** Some React Native versions can lose the answer on Android 16. See

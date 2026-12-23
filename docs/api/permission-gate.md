@@ -16,7 +16,7 @@ export function QRScannerScreen() {
       permission="camera"
       prePrompt={{
         title: "Scan QR codes",
-        message: "The camera is used to read QR codes.",
+        message: "The app uses the camera to read QR codes.",
       }}
       blockedPrompt={{
         title: "Camera is off",
@@ -74,6 +74,8 @@ use the hook with `autoCheck: false`.
 ### Your own prompts
 
 ```tsx
+import { Platform } from "react-native";
+
 <PermissionGate
   permission="microphone"
   prePrompt={{
@@ -84,9 +86,10 @@ use the hook with `autoCheck: false`.
     title: "Microphone is off",
     message: "You can turn on microphone access in Settings.",
   }}
-  renderPrePrompt={({ config, onConfirm }) => (
+  renderPrePrompt={({ config, onConfirm, onCancel }) => (
     <Sheet title={config.title} text={config.message}>
       <SheetButton title="Continue" onPress={onConfirm} />
+      {Platform.OS !== "ios" && <SheetButton title="Not now" onPress={onCancel} />}
     </Sheet>
   )}
   renderBlockedPrompt={({ config, onOpenSettings, onDismiss }) => (
@@ -97,11 +100,11 @@ use the hook with `autoCheck: false`.
   )}
 >
   <Recorder />
-</PermissionGate>
+</PermissionGate>;
 ```
 
-**Important:** Apple wants a single button on the pre-prompt, and Google wants a way to cancel it.
-Read [permission requests and App Review](../guides/app-review.md) before you ship your own.
+**Important:** Apple wants a single button on the pre-prompt, and Google wants a way to cancel it, as
+above. Read [permission requests and App Review](../guides/app-review.md) before you ship your own.
 
 ## Default prompts
 
@@ -117,7 +120,7 @@ import { DefaultPrePrompt } from "react-native-permission-handler";
 <DefaultPrePrompt
   visible={camera.state === "prePrompt"}
   title="Scan QR codes"
-  message="The camera is used to read QR codes."
+  message="The app uses the camera to read QR codes."
   onConfirm={camera.request}
   onCancel={camera.dismiss}
 />;

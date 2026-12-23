@@ -54,7 +54,7 @@ A module is loaded when its permission is used for the first time. When no insta
 provides a permission, the status is `unavailable`, and development builds log which package to
 install. After you install one, rebuild the app.
 
-The same names exist as constants:
+The common names also exist as constants:
 
 ```ts
 import { Permissions } from "react-native-permission-handler/expo";
@@ -102,41 +102,50 @@ The engine translates the answers of Expo:
 | `denied` with `canAskAgain: true` | `denied` |
 | `denied` with `canAskAgain: false` | `blocked` |
 
-On Android, Expo gives the last answer also when the user has only closed the dialog. The hooks
-[take that into account](./use-permission-handler.md#after-a-refusal).
+On Android, Expo answers `denied` with `canAskAgain: false` also when the user has only closed the
+dialog. The hooks [take that into account](./use-permission-handler.md#after-a-refusal).
 
 With `expo-location`, the engine also reports whether the location is precise. See
 [precise or approximate location](../recipes/location-accuracy.md).
 
-**Gotcha:** some modules do not work in Expo Go. `expo-calendar` is not part of it, and
-`expo-location` has no background access there on Android. Test `calendar`, `reminders`, and
-`locationBackground` in a
+**Gotcha:** Expo Go does not cover every permission. `expo-calendar` is not part of it,
+`expo-location` has no background access there on a device, and `expo-media-library` cannot ask for
+photos there on Android. Test `calendar`, `reminders`, `locationBackground`, and on Android
+`mediaLibrary` in a
 [development build](https://docs.expo.dev/develop/development-builds/introduction/).
 
 ## `react-native-permissions`
 
-Names come from the `Permissions` constants of the `/rnp` entry point. They resolve to the right
-native permission for the platform and the Android version. The
-[full list](./types.md#permissions-constants) is on the types page.
+Names come from the `Permissions` constants of the `/rnp` entry point. They resolve to the native
+permission of the platform. The [full list](./types.md#permissions-constants) is on the types page.
 
 ```tsx
 import { PermissionGate } from "react-native-permission-handler";
 import { Permissions } from "react-native-permission-handler/rnp";
 
 <PermissionGate
-  permission={Permissions.BLUETOOTH}
+  permission={Permissions.CONTACTS}
   prePrompt={{
-    title: "Find your lock",
-    message: "Bluetooth connects the phone to your lock.",
+    title: "Invite friends",
+    message: "Choose friends from your contacts.",
   }}
   blockedPrompt={{
-    title: "Bluetooth is off",
-    message: "You can turn on Bluetooth access in Settings.",
+    title: "Contacts are off",
+    message: "You can turn on access to contacts in Settings.",
   }}
 >
-  <LockScreen />
+  <InviteScreen />
 </PermissionGate>;
 ```
+
+**Gotcha:** older Android versions do not have every permission:
+
+- `BLUETOOTH` is `unavailable` before Android 12. To pair a device, ask for
+  [`Permissions.BUNDLES.BLUETOOTH`](./types.md#permission-bundles) instead.
+- `LOCATION_ALWAYS` and `MOTION` are `unavailable` before Android 10, where background location and
+  activity recognition need no permission of their own.
+- `PHOTO_LIBRARY_ADD_ONLY` is for Android 9 and earlier. Later versions save photos without a
+  permission, and Android 13 and later refuse the request.
 
 ### `createRNPEngine`
 
@@ -145,7 +154,7 @@ Call it only when you need one of these options:
 | Option | Default | Description |
 |--------|---------|-------------|
 | `normalizeAndroid` | `false` | Corrects Android answers that `react-native-permissions` passes on as they are. See the [recipe](../recipes/android-normalization.md). |
-| `normalizePhotoLibrary` | `false` | Reports `blocked` instead of `unavailable` for the photo library, so the flow offers Settings when iOS restricts photo access. |
+| `normalizePhotoLibrary` | `false` | Reports `blocked` instead of `unavailable` for the photo library on iOS, so the blocked prompt opens. The settings page of your app cannot lift a restriction by Screen Time or a company profile. |
 
 ## Limited access
 
@@ -157,27 +166,32 @@ system picker in which the user changes the shared photos or contacts.
 | Photos | `Permissions.PHOTO_LIBRARY`, iOS 14 and later, version 4.0.0 and later | `mediaLibrary`, iOS 14 and later and Android 14 and later, with `expo-media-library` |
 | Contacts | `Permissions.CONTACTS`, iOS 18 and later, version 5.6.0 and later | `contacts`, iOS 18 and later, with `expo-contacts` |
 
-It throws for every other permission, on older systems, and with older versions.
+It throws for other permissions, on older systems, and with older versions.
+`react-native-permissions` also throws when the access is not limited. With Expo modules, it works
+for `imagePickerMediaLibrary` as well when `expo-media-library` is installed, and for the names in
+`fullAccessPickers`.
 
 **Gotcha:** despite the name, the iOS pickers only change the selection. Full access is possible in
 Settings only.
 
 ## Settings
 
-Every engine opens the settings page of your app through the public API of the system. For
-`"notifications"`, `react-native-permissions` 5.1.0 and later open the notification settings
-instead. Pages of single permissions, such as "Camera", have no public address on iOS.
+With Expo modules and with `react-native-permissions`, `openSettings()` opens the settings page of
+your app through the public API of the system. For `"notifications"`, `react-native-permissions`
+5.1.0 and later open the notification settings instead. Pages of single permissions, such as
+"Camera", have no public address on iOS. The testing engine and the no-op engine open nothing.
 
 ## Testing engine
 
-Replaces the native side in tests. Statuses are set by hand, and every call is recorded.
+Replaces the native side in tests. You set the statuses and the answers of the user, and every call
+is recorded.
 
 ```ts
 import { createTestingEngine } from "react-native-permission-handler/testing";
 
 const engine = createTestingEngine({ camera: "denied" });
 
-engine.setStatus("camera", "granted");
+engine.setAnswer("camera", "granted");
 await engine.request("camera"); // "granted"
 engine.getRequestHistory(); // [{ permission: "camera", method: "request" }]
 engine.reset();
@@ -185,15 +199,16 @@ engine.reset();
 
 | Member | Description |
 |--------|-------------|
-| `setStatus(permission, status)` | Sets what `check()` and `request()` return. |
+| `setAnswer(permission, status)` | Sets how the user answers the next dialog. The next `request()` returns this status, and it stays from then on. |
+| `setStatus(permission, status)` | Sets the status, like a change outside your app. `check()` and `request()` return it. |
 | `getRequestHistory()` | The calls so far, as `{ permission, method }`. `method` is `"check"`, `"request"`, `"openSettings"`, or `"requestFullAccess"`. |
-| `reset()` | Restores the initial statuses and clears the history. |
+| `reset()` | Restores the initial statuses, and clears the history and the answers. |
 
 `createTestingEngine(initialStatuses?, options?)` accepts these options:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `autoGrantUnset` | `false` | `request()` returns `granted` for permissions without a status. By default, a permission without a status is `denied` for `check()` and `request()`. |
+| `autoGrantUnset` | `false` | `request()` grants permissions without a status. By default, a permission without a status is `denied` for `check()` and `request()`. |
 | `fullAccessResult` | `"granted"` | The status after `requestFullAccess()`. |
 
 See the [testing recipe](../recipes/testing-with-testing-engine.md).
@@ -227,9 +242,11 @@ interface PermissionEngine {
 import { Linking } from "react-native";
 import type { PermissionEngine } from "react-native-permission-handler";
 
+const STATUS = { notDetermined: "denied", authorized: "granted", refused: "blocked" } as const;
+
 export const bluetoothEngine: PermissionEngine = {
-  check: async () => (await BluetoothModule.isAuthorized() ? "granted" : "denied"),
-  request: async () => (await BluetoothModule.authorize() ? "granted" : "blocked"),
+  check: async () => STATUS[await BluetoothModule.status()],
+  request: async () => STATUS[await BluetoothModule.authorize()],
   openSettings: () => Linking.openSettings(),
 };
 ```
@@ -237,6 +254,7 @@ export const bluetoothEngine: PermissionEngine = {
 - `check()` must not open a dialog.
 - Return `denied` while the dialog can still be shown, and `blocked` when only Settings can help.
 - When a call rejects, development builds log the error. A failed check returns the flow to
-  `idle`, and a failed request ends in `denied`.
+  `idle`, and a failed request ends in `denied`. A check without an answer
+  [fails after five seconds](./use-permission-handler.md#when-the-system-does-not-answer).
 - Create the engine once, outside of your components. Hooks with the same engine object share
-  their statuses and take turns with their dialogs.
+  their statuses and take turns with their dialogs. A new object starts without that knowledge.

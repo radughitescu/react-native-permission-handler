@@ -3,7 +3,7 @@ layout: home
 hero:
   name: react-native-permission-handler
   text: Permission flows for React Native and Expo
-  tagline: An explanation before the system dialog, a way back through Settings, and a status that stays correct.
+  tagline: An explanation before the system dialog, a way back through Settings, and a fresh status when the user returns.
   actions:
     - theme: brand
       text: Get Started
@@ -22,7 +22,7 @@ features:
   - title: One status everywhere
     details: Components that use the same permission agree on its status, and only one system dialog opens at a time.
   - title: Limited access
-    details: Tells limited photo and contacts access apart from full access, and opens the picker that extends it.
+    details: Tells limited photo and contacts access apart from full access, and opens the picker in which the user changes the selection.
   - title: Small and testable
     details: No native code and no runtime dependencies. A testing engine replaces native mocks.
 ---

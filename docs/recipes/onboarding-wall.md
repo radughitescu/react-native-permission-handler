@@ -98,8 +98,8 @@ export function CallSetup({ onDone }: { onDone: () => void }) {
 ## Continue after a stop
 
 The flow stops when the user refuses, or closes a pre-prompt. "Continue" calls `request()` again: it
-skips what is granted, and opens the prompt of the first permission that is missing. On iOS, and on
-Android after a second refusal, that is the prompt for Settings.
+skips what is granted, and opens the prompt of the first permission that is missing. When only
+Settings can help, that is the blocked prompt. On Android, the pre-prompt can open first.
 
 `resume()` does the same without checking every permission first.
 

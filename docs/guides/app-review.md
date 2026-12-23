@@ -14,8 +14,9 @@ approval, because reviewers look at your texts, your timing, and your whole app.
 > people to consent to unnecessary data access.
 
 The [Human Interface Guidelines on privacy](https://developer.apple.com/design/human-interface-guidelines/privacy)
-have rules for a custom screen that you show before the system alert. They name camera,
-microphone, location, contact, calendar, and tracking requests:
+have rules for a custom screen that you show before the system alert. They apply to requests for
+"protected data and resources, including camera, microphone, location, contact, calendar, and
+tracking":
 
 > Include only one button and make it clear that it opens the system alert.
 
@@ -28,9 +29,9 @@ Developers report rejections for these reasons:
 
 | Reason | Report |
 |--------|--------|
-| A "Not Now" button on the screen before the location alert. Apple's answer was: "The user should always proceed to the permission request after the message." | [Developer Forums, March 2026](https://developer.apple.com/forums/thread/817672) |
+| A "Not Now" button on the screen before the location alert. Apple's answer was: "The user should always proceed to the permission request after the message." | [Apple Developer Forums](https://developer.apple.com/forums/thread/817672) |
 | A message right after a refusal: "A custom message asks users to reconsider their decision after they deny the permission request." | [Intercom community](https://community.intercom.com/mobile-sdks-24/ios-app-getting-rejected-by-apple-due-to-intercom-camera-permission-dialog-10462) |
-| Opening a page of the Settings app through a private URL such as `prefs:root=`. | [Developer Forums, 2018](https://developer.apple.com/forums/thread/111324) |
+| Opening a page of the Settings app through a private URL such as `prefs:root=`. | [Apple Developer Forums](https://developer.apple.com/forums/thread/111324) |
 
 ## What Google asks for
 
@@ -51,7 +52,7 @@ After a refusal, it gives the same advice as Apple:
 |------|-----|---------|
 | Buttons on the default pre-prompt | "Continue" only | "Continue" and "Not Now", and the back button closes it |
 | After a refusal in the system dialog | No prompt. The state is `blocked`. | No prompt. The state is `denied`, or `blocked` when Android will not ask again. |
-| When the user comes back to the feature | The blocked prompt offers Settings | The pre-prompt and the dialog again, or the blocked prompt when Android no longer shows the dialog |
+| When the user comes back to the feature | The blocked prompt offers Settings | The pre-prompt and the dialog again. When Android no longer shows the dialog, the blocked prompt, in some cases after the pre-prompt |
 | Opening Settings | The public settings page of the app | The settings page of the app |
 
 "Comes back to the feature" means the next `check()` or `request()`: a tap on your button, or the
@@ -70,8 +71,8 @@ did not come from a person.
 3. **Keep the app useful without access.** Guideline 5.1.1(iv) asks for alternatives, such as
    typing an address instead of sharing the location. Use the `fallback` of `PermissionGate` for
    that.
-4. **Write specific usage texts** in `Info.plist`. "The camera is used to read QR codes" tells the
-   user more than "This app needs the camera". See the
+4. **Write specific usage texts** in `Info.plist`. "The app uses the camera to read QR codes." tells
+   the user more than "Camera access is needed." See the
    [list of keys](./ios-privacy-manifest.md#usage-texts).
 5. **Be careful with tracking.** For the tracking alert, Apple also rejects incentives, screens
    that look like the alert, and pictures of it.
@@ -80,8 +81,8 @@ did not come from a person.
 
 ## If you change the defaults
 
-- **`cancelable: true`** adds "Not Now" to the pre-prompt on iOS. Do not use it for the
-  permissions that Apple names above. Notifications are not on that list.
+- **`cancelable: true`** adds "Not Now" to the pre-prompt on iOS. Do not use it for permissions that
+  protect data or resources, such as the camera or photos. Notifications are not among them.
 - **Your own pre-prompt** (`renderPrePrompt`, or your own screen for the `prePrompt` state) should
   have one button on iOS as well:
 
@@ -92,7 +93,7 @@ did not come from a person.
     permission="camera"
     prePrompt={{
       title: "Scan QR codes",
-      message: "The camera is used to read QR codes.",
+      message: "The app uses the camera to read QR codes.",
     }}
     blockedPrompt={{
       title: "Camera is off",

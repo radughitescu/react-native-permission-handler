@@ -274,7 +274,7 @@ export interface MultiplePermissionsResult {
   reset: () => void;
   /**
    * Resume a stopped sequential flow. Rebuilds the pending queue from
-   * entries whose current status is not granted/limited and starts the
+   * entries that are not granted, limited, or unavailable, and starts the
    * first one. No-op in parallel mode or when nothing is pending.
    * Unlike `request()`, this does not re-check already-granted permissions.
    */

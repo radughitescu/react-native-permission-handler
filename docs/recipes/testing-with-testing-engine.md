@@ -3,14 +3,14 @@
 **Problem.** You want to test a screen that asks for a permission. In a test there is no system
 dialog, and a mock for the native module has to be kept in step with it.
 
-**Solution.** Pass a testing engine. You set the status by hand, and the engine records every call.
+**Solution.** Pass a testing engine. You set the status and the answers of the user, and the engine
+records every call.
 
 ## What you'll use
 
 - [`createTestingEngine`](../api/engines.md#testing-engine) from
   `react-native-permission-handler/testing`
-- [React Native Testing Library](https://callstack.github.io/react-native-testing-library/) and
-  Jest
+- [React Native Testing Library](https://oss.callstack.com/react-native-testing-library/) and Jest
 
 ## The screen
 
@@ -25,7 +25,7 @@ export function ScannerScreen({ engine }: { engine?: PermissionEngine }) {
       permission="camera"
       prePrompt={{
         title: "Scan QR codes",
-        message: "The camera is used to read QR codes.",
+        message: "The app uses the camera to read QR codes.",
       }}
       blockedPrompt={{
         title: "Camera is off",
@@ -49,10 +49,9 @@ import { ScannerScreen } from "./scanner-screen";
 it("opens the scanner when the user allows the camera", async () => {
   const engine = createTestingEngine({ camera: "denied" });
   await render(<ScannerScreen engine={engine} />);
-  const button = await screen.findByText("Continue");
 
-  engine.setStatus("camera", "granted");
-  await fireEvent.press(button);
+  engine.setAnswer("camera", "granted");
+  await fireEvent.press(await screen.findByText("Continue"));
 
   expect(await screen.findByText("Point the camera at a code")).toBeTruthy();
 });
@@ -60,10 +59,9 @@ it("opens the scanner when the user allows the camera", async () => {
 it("offers the manual way when the user refuses", async () => {
   const engine = createTestingEngine({ camera: "denied" });
   await render(<ScannerScreen engine={engine} />);
-  const button = await screen.findByText("Continue");
 
-  engine.setStatus("camera", "blocked");
-  await fireEvent.press(button);
+  engine.setAnswer("camera", "blocked");
+  await fireEvent.press(await screen.findByText("Continue"));
 
   expect(await screen.findByText("Enter the code by hand")).toBeTruthy();
 });
@@ -81,20 +79,25 @@ it("sends the user to Settings when the dialog no longer appears", async () => {
 });
 ```
 
-`setStatus()` before the tap decides how the user answers the dialog.
+## Statuses and answers
 
-## Statuses
-
+- `setAnswer()` decides how the user answers the next dialog: `"granted"`, `"limited"`, `"blocked"`
+  for a refusal on iOS, or `"denied"` for a first refusal on Android.
+- `setStatus()` changes the status itself, as if the user had been in Settings. With `"blocked"`, no
+  dialog can appear, so the next request opens the blocked prompt.
 - A permission without a status is `denied` for `check()` and for `request()`, so a status that you
   forgot does not turn into access. With `createTestingEngine({}, { autoGrantUnset: true })`,
   `request()` grants it instead.
 - `requestFullAccess()` sets the status to `granted`. Choose another result with
   `createTestingEngine({ contacts: "limited" }, { fullAccessResult: "limited" })`.
-- `engine.reset()` restores the first statuses and clears the history.
+- `engine.reset()` restores the first statuses, and clears the history and the answers.
+
+**Gotcha:** on iOS, a request reads the status before it asks. The history of the engine then holds a
+`check` before each `request`.
 
 **Gotcha:** an engine that answers at once looks like Android without a dialog. When you test with
-`Platform.OS` set to `"android"`, a `blocked` answer to a request opens the prompt for Settings, and
-a `blocked` answer to the first check leads to the pre-prompt.
+`Platform.OS` set to `"android"`, a `blocked` answer to a request opens the blocked prompt, and a
+`blocked` answer to the first check leads to the pre-prompt.
 
 **Gotcha:** on iOS, `LimitedUpgradePrompt` calls `onUpgrade` when its modal has closed. The modal in
 the Jest setup of React Native never reports that, so the call comes after two seconds. Use fake

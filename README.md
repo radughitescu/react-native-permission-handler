@@ -4,7 +4,7 @@
 [![CI](https://github.com/radughitescu/react-native-permission-handler/actions/workflows/ci.yml/badge.svg)](https://github.com/radughitescu/react-native-permission-handler/actions/workflows/ci.yml)
 
 Permission flows for React Native and Expo: an explanation before the system dialog, a way back
-through Settings when access is off, and a status that stays correct. The defaults follow
+through Settings when access is off, and a fresh status when the user returns. The defaults follow
 [Apple's and Google's guidance](https://radughitescu.github.io/react-native-permission-handler/guides/app-review)
 on permission requests.
 
@@ -23,7 +23,7 @@ export function QRScannerScreen() {
       permission="camera"
       prePrompt={{
         title: "Scan QR codes",
-        message: "The camera is used to read QR codes.",
+        message: "The app uses the camera to read QR codes.",
       }}
       blockedPrompt={{
         title: "Camera is off",
@@ -40,11 +40,13 @@ export function QRScannerScreen() {
 - **Access exists:** the scanner shows.
 - **Not asked yet:** the pre-prompt explains why, then the system dialog opens.
 - **Refused in the dialog:** the fallback shows, and no other prompt follows.
-- **Access is off:** a prompt offers to open Settings, and the status is checked on return.
+- **Access is off:** a prompt offers to open Settings, and the status is checked on return. On
+  Android, the pre-prompt can open first.
 
 ## Installation
 
-**Expo.** Install the Expo module of each feature that you use. There is nothing to configure.
+**Expo.** Install the Expo module of each feature that you use. The library itself needs no
+configuration.
 
 ```bash
 npx expo install react-native-permission-handler expo-camera
@@ -86,7 +88,7 @@ import {
 
 const prePrompt = {
   title: "Scan QR codes",
-  message: "The camera is used to read QR codes.",
+  message: "The app uses the camera to read QR codes.",
 };
 const blockedPrompt = {
   title: "Camera is off",
@@ -97,7 +99,7 @@ export function QRScannerScreen() {
   const camera = usePermissionHandler({ permission: "camera", autoCheck: false });
 
   if (camera.isGranted) return <QRScanner />;
-  if (camera.isUnavailable) return <Text>This device has no camera.</Text>;
+  if (camera.isUnavailable) return <Text>The camera cannot be used on this device.</Text>;
 
   return (
     <View>
@@ -135,8 +137,8 @@ and for no way to close that screen. On iOS the defaults of this library do that
 
 - The pre-prompt has one button, "Continue". On Android it also has "Not Now", which Google asks
   for. The `cancelable` option changes either default.
-- After a refusal in the system dialog no other prompt appears. The prompt that leads to Settings
-  waits until the user comes back to the feature.
+- After a refusal in the system dialog no other prompt appears. The blocked prompt, which offers
+  Settings, waits until the user comes back to the feature.
 - Settings opens through the public API, never through a private URL.
 
 The [App Review guide](./docs/guides/app-review.md) lists the rules, their sources, and what is
@@ -154,8 +156,8 @@ check()
  └─ unavailable ──> show something else
 ```
 
-A pure function drives it: [`transition(state, event)`](./docs/api/types.md#permissionflowevent).
-Hooks and components only connect it to React and to the permission engine.
+The rules are a pure function, [`transition(state, event)`](./docs/api/types.md#permissionflowevent).
+The hooks connect it to React and to the permission engine, and deal with failures and timeouts.
 
 ## API
 
@@ -188,11 +190,12 @@ Hooks and components only connect it to React and to the permission engine.
 **iOS**
 
 - The system dialog appears once per permission. After a refusal, only Settings can change it.
+  Location is the exception: after "Allow Once", iOS can ask again.
 - `limited` means that the user shared a part of the photo library (iOS 14+) or of the contacts
   (iOS 18+). `isGranted` is `true` for it, and `isLimited` tells it apart.
 - iOS shows the App Tracking Transparency dialog only while the app is active. Ask after the first
   tap, not while the app starts.
-- Every permission needs a usage text in `Info.plist`. See the
+- Every permission except notifications needs a usage text in `Info.plist`. See the
   [list of keys](./docs/guides/ios-privacy-manifest.md#usage-texts).
 
 **Android**
@@ -200,15 +203,17 @@ Hooks and components only connect it to React and to the permission engine.
 - After two refusals, Android 11 and later stop showing the dialog.
 - A check cannot tell whether the dialog still appears. The flow finds out when it asks, and then
   offers Settings.
-- Android 16 can leave a request unanswered on React Native versions without
-  [this fix](https://github.com/react/react-native/issues/53887) (it is in 0.80.3, 0.81.5, and
-  0.83.0). The library gives up after 5 seconds without a dialog and offers Settings.
+- Android 16 can leave a request unanswered because of
+  [a bug in React Native](https://github.com/react/react-native/issues/53887), which is fixed in
+  0.80.3, 0.81.5, and 0.83.0. The library gives up after 5 seconds without a dialog and offers
+  Settings.
 
 **Notifications** use the name `"notifications"` with every engine.
 
 ## What this library does not cover
 
-- **HealthKit and Health Connect** ask per data type and do not report a refusal. Use
+- **HealthKit and Health Connect** ask per data type, and HealthKit does not tell an app that the
+  user refused read access. Use
   [`@kingstinct/react-native-healthkit`](https://github.com/kingstinct/react-native-healthkit) or
   [`react-native-health-connect`](https://github.com/matinzd/react-native-health-connect).
 - **Sign-in scopes** (Google, Facebook, Apple) are account grants. Use the SDK of the provider.
