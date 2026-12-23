@@ -3,52 +3,67 @@
 ## 0.10.0 — 2026-12-23
 
 Expo apps work without setup, the default prompts follow the guidelines of Apple and Google, and
-`request()` and `check()` tell you the result.
+`check()` and `request()` tell you the result.
 
 ### Before you upgrade
 
-- **The iOS pre-prompt has one button.** Apple asks for a single button that leads to the system
-  dialog, and has rejected an app that had "Not Now" next to it. `cancelable: true` in the
-  pre-prompt config brings the second button back. Android keeps both. See the
-  [App Review guide](https://radughitescu.github.io/react-native-permission-handler/guides/app-review).
-- **No prompt follows a refusal.** After "Don't Allow" the state is `blocked` on iOS, and `denied` or
-  `blocked` on Android. The blocked prompt, which offers Settings, opens when the user comes back to
-  the feature, at the next `check()` or `request()`. On Android, the pre-prompt can open first. Until
-  now the blocked prompt opened at once, which Apple has rejected as well.
-- **`openSettings()` opens the settings page of your app.** The links to the pages of single
-  permissions used private `App-Prefs:` addresses and are gone.
-- **`onGrant` no longer repeats.** A check that finds the same access again does not call it.
-- **`onAllGranted` runs only when every entry has access.** It also ran when an entry was
-  unavailable.
-- **`statuses` can say `limited` or `unavailable` after a request.** Until now it said `granted` or
-  `denied` in these cases.
-- **On Android with Expo modules, `check()` leads to the pre-prompt until a request has shown that no
-  dialog appears.** Expo modules give the same answer after a refusal for good and after a dialog
-  that was only closed.
-- **The button of `LimitedUpgradePrompt` says "Select More".** The iOS pickers change the selection.
-  They cannot give full access.
-- **The package contains compiled CommonJS files only.** `import` works as before. The `src` folder is
-  no longer part of the package.
+**Check what your app shows after "Don't Allow".** No prompt follows a refusal, because Apple has
+rejected an app that asked people to reconsider right away. The blocked prompt, which offers
+Settings, opens when the user comes back to the feature, at the next `check()` or `request()`. On
+Android, the pre-prompt can open first.
+
+- **With `PermissionGate`,** the user sees `renderDenied`, or `fallback` without it. A spinner as
+  `fallback` stays on the screen, so add a way back:
+
+  ```tsx
+  renderDenied={({ check }) => (
+    <Button title="Turn on the camera" onPress={check} />
+  )}
+  ```
+
+- **With the hooks,** the state is `blocked` where it was `blockedPrompt`. `isBlocked` is `true` for
+  both.
+
+**Check your pre-prompt on iOS.** It has one button, as Apple asks. `cancelable: true` in the
+pre-prompt config brings "Not Now" back. Android keeps both buttons. The
+[App Review guide](https://radughitescu.github.io/react-native-permission-handler/guides/app-review)
+quotes the rules of both platforms.
+
+**Check texts that describe the way through Settings.** `openSettings()` opens the settings page of
+your app. The links to the pages of single permissions used private `App-Prefs:` addresses and are
+gone.
+
+**Smaller changes:**
+
+- `onGrant` does not run again when a check finds the same access.
+- `onAllGranted` runs only when every entry has access. It also ran when an entry was unavailable.
+- `statuses` can say `limited` or `unavailable` after a request. It said `granted` or `denied` in
+  these cases.
+- On Android with Expo modules, `check()` leads to the pre-prompt until a request has shown that no
+  dialog appears. Expo modules give the same answer after a refusal for good and after a dialog that
+  was only closed.
+- The button of `LimitedUpgradePrompt` says "Select More". The iOS pickers change the selection, and
+  cannot give full access.
+- The package contains compiled CommonJS files only. `import` works as before. The `src` folder is no
+  longer part of the package.
 
 ### Added
 
-- The name of the permission selects the engine. Names such as `"camera"` use Expo modules, and
-  constants from `/rnp` use `react-native-permissions`. Both can live in one app, and
-  `setDefaultEngine()` is no longer needed for Expo.
-- `check()` and `request()` resolve with the status, in `usePermissionHandler`. In
-  `useMultiplePermissions`, the `request()` of each handler does.
-- Components that use the same permission share its status, and only one system dialog opens at a
-  time.
-- `cancelable` for the pre-prompt.
+- **Expo without setup.** The name of the permission selects the engine: names such as `"camera"` use
+  Expo modules, and constants from `/rnp` use `react-native-permissions`. Both can live in one app,
+  and Expo apps no longer need `setDefaultEngine()`. `/expo` exports `Permissions` constants as well.
+- **Results.** `check()` and `request()` of `usePermissionHandler` resolve with the status. So does
+  the `request()` of each handler in `useMultiplePermissions`.
+- **Shared statuses.** Components that use the same permission learn from each other, and only one
+  system dialog opens at a time.
 - `PermissionGate` accepts all options of the hook except `autoCheck`, for example
   `recheckOnForeground`, `skipPrePrompt`, and `requestTimeout`.
-- `Permissions` constants in `/expo`.
+- `cancelable` for the pre-prompt.
 - `metadata.locationAccuracy` on Android, with `expo-location`.
 - `setAnswer()` of the testing engine: it decides how the user answers the next dialog.
-- The Expo modules that the library uses are optional peer dependencies.
-- The types `PermissionMetadata`, `HookPrePromptRenderProps`, and `HookBlockedPromptRenderProps` are
-  exported.
+- The types `PermissionMetadata`, `HookPrePromptRenderProps`, and `HookBlockedPromptRenderProps`.
 - The events `REQUEST` and `SYNC`, and `justDenied` for `REQUEST_RESULT`, in `transition()`.
+- The Expo modules that the library uses are optional peer dependencies.
 
 ### Fixed
 
@@ -69,6 +84,7 @@ Expo:
   another component, and an error in a callback stopped the flow.
 - `onDeny` ran when `dismiss()` or `dismissBlocked()` was called without an open prompt.
 - A check without an answer left the state in `checking`. It now fails after five seconds.
+- A request without an answer locked the hook. After five seconds, a new `request()` now asks again.
 - `LimitedUpgradePrompt` did not open the iOS picker, because the picker closed together with the
   prompt.
 
@@ -76,7 +92,7 @@ Expo:
 
 - A failed check or an error in a callback stopped the flow until `reset()`.
 - A double tap on a prompt asked twice, and ran `onGrant` and `onAllGranted` twice.
-- When a request showed no dialog, the flow moved on instead of offering Settings.
+- When a request showed no dialog, the flow stopped or moved on instead of offering Settings.
 - `resume()` offered permissions that are unavailable.
 - An entry that was added after the first render had no status.
 - A run went on after its component had unmounted.
