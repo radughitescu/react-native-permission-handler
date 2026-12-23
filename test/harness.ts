@@ -68,7 +68,6 @@ export function createStep(id: string, { check, request, ...overrides }: StepOve
     id,
     name: id.replace("own:", ""),
     dialogProof: "status",
-    mayTakeLong: false,
     manifestNames: [],
     check: vi.fn<Check>(check ?? (async () => "denied")),
     request: vi.fn<SystemStep["request"]>(request ?? (async () => ({ status: "granted" }))),
@@ -89,6 +88,8 @@ export function deferred<T>() {
 export const deferredStatus = () => deferred<CheckedStatus>();
 
 export const flush = () => vi.advanceTimersByTimeAsync(0);
+
+export const countAppStateListeners = () => appStateListeners.size;
 
 export function setAppState(state: "active" | "inactive" | "background") {
   reactNative.AppState.currentState = state;

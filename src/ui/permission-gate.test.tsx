@@ -115,6 +115,24 @@ describe("PermissionGate", () => {
     expect(screen.texts()).toEqual(["Scanner"]);
   });
 
+  it("asks once, no matter how often requestOnMount is turned on", async () => {
+    phone = new Phone("android", "react-native-permissions");
+    const gate = (requestOnMount: boolean) => (
+      <PermissionGate permission="camera" requestOnMount={requestOnMount} fallback={null}>
+        {scanner}
+      </PermissionGate>
+    );
+    const screen = openScreen(gate(false));
+    await settle();
+    screen.rerender(gate(true));
+    await settle();
+    await phone.refuse();
+    screen.rerender(gate(false));
+    screen.rerender(gate(true));
+    await pass(1_000);
+    expect(phone.dialogs).toEqual(["camera"]);
+  });
+
   it("gives the permission to its children, too", async () => {
     phone.set("photos", "limited");
     const screen = openScreen(
@@ -197,6 +215,14 @@ describe("PermissionGate", () => {
     expect(output.errors()[0]).toMatch(/"camera".*fallback.*#gate-without-fallback/s);
     await phone.refuse();
     expect(screen.texts()).toEqual([]);
+  });
+
+  it("does not miss a fallback that is not needed", async () => {
+    phone.set("camera", "granted");
+    const props = { permission: "camera", children: scanner } as const;
+    openScreen(Reflect.apply(createElement, null, [PermissionGate, props]));
+    await settle();
+    expect(output.all()).toEqual([]);
   });
 
   it("accepts null as a fallback", async () => {

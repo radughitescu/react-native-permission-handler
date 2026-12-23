@@ -51,16 +51,13 @@ export function mockPermissions<OwnName extends string = never>(
     id,
     name,
     dialogProof: "status",
-    mayTakeLong: true,
     manifestNames: [],
     check: () => read(name),
     async request() {
-      const status = read(name);
-      if (status !== "denied" && status !== "unknown") return { status, sawDialog: false };
       dialogs.push(name);
-      const answer = answers.get(name) ?? "granted";
-      write(name, answer);
-      return { status: answer, sawDialog: true };
+      const status = answers.get(name) ?? "granted";
+      write(name, status);
+      return { status, sawDialog: true };
     },
   });
 

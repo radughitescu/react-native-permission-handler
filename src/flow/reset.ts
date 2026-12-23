@@ -1,6 +1,6 @@
 import { forgetWarnings } from "../system/warn-once";
 import { forgetPause } from "./prompt-slot";
-import { forgetRefusals } from "./run";
+import { forgetRefusals } from "./refusals";
 import { forgetStatuses } from "./statuses";
 import { forgetTurns } from "./turns";
 

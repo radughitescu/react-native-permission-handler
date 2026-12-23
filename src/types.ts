@@ -33,8 +33,8 @@ export type PermissionName = KnownPermission | NativePermission;
 
 export type CheckedStatus = Exclude<PermissionStatus, "unknown">;
 
-export interface CustomPermission {
-  name: string;
+export interface CustomPermission<Name extends string = string> {
+  name: Name;
   check: () => Promise<CheckedStatus>;
   request: () => Promise<CheckedStatus>;
 }
@@ -52,8 +52,8 @@ export interface ExpoPermissionModule {
   requestPermissionsAsync: () => Promise<ExpoPermissionResponse>;
 }
 
-export interface ExpoPermission {
-  name: string;
+export interface ExpoPermission<Name extends string = string> {
+  name: Name;
   expoModule: ExpoPermissionModule;
 }
 
@@ -82,8 +82,16 @@ export interface PromptOptions extends Partial<PromptTexts> {
   render?: (prompt: PromptProps) => ReactNode;
 }
 
-export type PrePromptOptions = PromptOptions &
-  (Pick<PromptTexts, "title" | "message"> | Required<Pick<PromptOptions, "render">>);
+export interface PrePromptWithTexts extends PromptOptions {
+  title: string;
+  message: string;
+}
+
+export interface PrePromptWithRender extends PromptOptions {
+  render: (prompt: PromptProps) => ReactNode;
+}
+
+export type PrePromptOptions = PrePromptWithRender | PrePromptWithTexts;
 
 export interface PermissionOptions {
   prePrompt?: PrePromptOptions | false;

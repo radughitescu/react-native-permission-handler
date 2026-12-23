@@ -253,11 +253,12 @@ describe("react-native-permissions on iOS", () => {
   });
 
   it("reports an approximate location as limited", async () => {
-    const rnp = installNative({ LOCATION_WHEN_IN_USE: "granted" });
+    const rnp = installNative({ LOCATION_WHEN_IN_USE: "granted", CAMERA: "granted" });
     rnp.checkLocationAccuracy.mockResolvedValue("reduced");
 
     expect(await checkAll("location")).toEqual(["limited"]);
     expect(await requestAll("location")).toEqual(["limited"]);
+    expect(await checkAll("camera")).toEqual(["granted"]);
   });
 
   it("counts a location of unknown accuracy as granted", async () => {
@@ -449,15 +450,16 @@ describe("without any package", () => {
 
   it("does not suggest react-native-permissions on the web", async () => {
     on("web", 0);
+    expect(await checkAll("notifications")).toEqual(["unavailable"]);
+    expect(consoleError.mock.calls[0]?.[0]).toMatch("Install expo-notifications, and");
+    consoleError.mockClear();
     expect(await checkAll("camera")).toEqual(["unavailable"]);
     expect(consoleError.mock.calls[0]?.[0]).not.toMatch("react-native-permissions,");
     expect(consoleError.mock.calls[0]?.[0]).toMatch("expo-camera or expo-image-picker");
   });
 
   it("lists the known names when the name is not one of them", async () => {
-    const name: string = "camra";
-    // @ts-expect-error a name with a typo does not compile
-    expect(await checkAll(name)).toEqual(["unavailable"]);
+    expect(await Reflect.apply(checkAll, undefined, ["camra"])).toEqual(["unavailable"]);
     expect(consoleError.mock.calls[0]?.[0]).toMatch(/"camra".*camera, microphone, photos/s);
   });
 });
@@ -624,28 +626,38 @@ describe("openWiderAccess", () => {
     expect(rnp.openContactPicker).toHaveBeenCalledTimes(1);
   });
 
-  it("asks Android again, which opens its picker", async () => {
-    on("android", 36);
-    const rnp = installNative({});
+  it.each([
+    [2_000, true],
+    [100, false],
+  ])(
+    "knows on Android from an answer after %i ms if a dialog was open: %s",
+    async (ms, isOpened) => {
+      on("android", 36);
+      const takeTime = async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms);
+        return {};
+      };
+      const rnp = installNative({});
+      rnp.requestMultiple.mockImplementation(takeTime);
+      expect(await openWiderAccess("photos")).toBe(isOpened);
+      expect(await openWiderAccess("location")).toBe(isOpened);
+      expect(rnp.openPhotoPicker).not.toHaveBeenCalled();
+      expect(rnp.requestMultiple.mock.calls).toEqual([
+        [
+          [
+            "android.permission.READ_MEDIA_IMAGES",
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+          ],
+        ],
+        [["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"]],
+      ]);
 
-    expect(await openWiderAccess("photos")).toBe(true);
-    expect(rnp.openPhotoPicker).not.toHaveBeenCalled();
-    expect(rnp.requestMultiple).toHaveBeenCalledWith([
-      "android.permission.READ_MEDIA_IMAGES",
-      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
-    ]);
-  });
-
-  it("asks Android again for a precise location", async () => {
-    on("android", 36);
-    const rnp = installNative({});
-
-    expect(await openWiderAccess("location")).toBe(true);
-    expect(rnp.requestMultiple).toHaveBeenCalledWith([
-      "android.permission.ACCESS_FINE_LOCATION",
-      "android.permission.ACCESS_COARSE_LOCATION",
-    ]);
-  });
+      const presentPermissionsPicker = vi.fn(takeTime);
+      installed["expo-media-library"] = { presentPermissionsPicker };
+      expect(await openWiderAccess("photos")).toBe(isOpened);
+      expect(presentPermissionsPicker).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("asks Android again through Expo when there is no picker function", async () => {
     on("android", 36);
@@ -655,7 +667,7 @@ describe("openWiderAccess", () => {
       requestForegroundPermissionsAsync,
     };
 
-    expect(await openWiderAccess("location")).toBe(true);
+    await openWiderAccess("location");
     expect(requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
   });
 

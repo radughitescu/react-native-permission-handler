@@ -498,6 +498,8 @@ describe.each(ANDROIDS)("a refusal on %s with %s", (os, source) => {
   });
 
   it("in the pre-prompt does not use up the dialog", async () => {
+    const events: string[] = [];
+    configurePermissions({ onEvent: ({ type, status }) => events.push(`${type} ${status}`) });
     const camera = openPermission("camera", withPrePrompt);
     for (const leave of [() => camera.tap("Not Now"), () => camera.pressBack()]) {
       const answer = await camera.request();
@@ -507,6 +509,19 @@ describe.each(ANDROIDS)("a refusal on %s with %s", (os, source) => {
       expect(camera.texts()).toEqual([]);
     }
     expect(phone.requests).toEqual([]);
+    expect(events.slice(0, 2)).toEqual(["prePromptShown denied", "prePromptDismissed denied"]);
+  });
+
+  it("in the pre-prompt counts for everyone who waits", async () => {
+    const [first, second] = [
+      openPermission("camera", withPrePrompt),
+      openPermission("camera", withPrePrompt),
+    ];
+    const answers = [await first.request(), await second.request()];
+    await first.tap("Not Now");
+    await pass(5_000);
+    expect(answers.map((answer) => answer.value)).toEqual([false, false]);
+    expect(second.texts()).toEqual([]);
   });
 
   it("is not assumed when the user only closed the dialog", async () => {

@@ -1,17 +1,11 @@
 import { hasAccess } from "../core/status";
+import { FASTEST_HUMAN_ACTION_MS, LONGEST_SILENCE_MS } from "../core/timing";
 import type { SystemAnswer, SystemStep } from "../system/system";
 import { giveHint, reportMistake } from "../system/warn-once";
 import type { CheckedStatus } from "../types";
 import { emit } from "./config";
 import { watchForeground, whenActive } from "./foreground";
-import {
-  FASTEST_HUMAN_ACTION_MS,
-  LONGEST_SILENCE_MS,
-  checkSteps,
-  learnAnswer,
-  statusOfStep,
-  wasRefused,
-} from "./statuses";
+import { checkSteps, learnAnswer, statusOfStep, wasRefused } from "./statuses";
 
 export interface DialogResult {
   status: CheckedStatus;

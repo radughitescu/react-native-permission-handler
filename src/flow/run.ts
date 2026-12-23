@@ -3,38 +3,20 @@ import { nextStep } from "../core/next-step";
 import type { ResolvedPrompt } from "../core/prompt-options";
 import { type PromptKind, soundsLikeSystemButton } from "../core/prompt-texts";
 import { combineStatuses, hasAccess } from "../core/status";
-import { currentSystem } from "../system/current-system";
 import type { SystemStep } from "../system/system";
 import { giveHint, reportMistake } from "../system/warn-once";
 import type { PermissionEvent } from "../types";
 import { emit } from "./config";
-import { type PromptOutcome, type PromptSlot, pauseBeforePrompt } from "./prompt-slot";
+import {
+  type OpenedPrompt,
+  type PromptOutcome,
+  type PromptSlot,
+  pauseBeforePrompt,
+} from "./prompt-slot";
+import { countRefusals, rememberRefusal, subscribeToRefusals, wereJustRefused } from "./refusals";
 import { checkSteps, conditionOfStep, statusOfStep, subscribeToStatuses } from "./statuses";
 import { askSystem } from "./system-dialog";
 import { type Turn, takeTurn } from "./turns";
-
-const JUST_NOW_MS = 500;
-
-const refusals = new Map<string, number>();
-const refusedJustNow = new Set<string>();
-
-function countRefusals(ids: readonly string[]): number {
-  return ids.reduce((sum, id) => sum + (refusals.get(id) ?? 0), 0);
-}
-
-function rememberRefusal(ids: readonly string[]): void {
-  for (const id of ids) {
-    refusals.set(id, countRefusals([id]) + 1);
-    if (currentSystem().isMock) continue;
-    refusedJustNow.add(id);
-    setTimeout(() => refusedJustNow.delete(id), JUST_NOW_MS);
-  }
-}
-
-export function forgetRefusals(): void {
-  refusals.clear();
-  refusedJustNow.clear();
-}
 
 export interface RunContext {
   names: readonly string[];
@@ -47,7 +29,7 @@ export interface RunContext {
 
 export interface Run {
   result: Promise<boolean>;
-  isSilent: () => boolean;
+  isAbandoned: () => boolean;
   nudge: () => void;
   leave: () => void;
 }
@@ -56,11 +38,11 @@ export function startRun(context: RunContext): Run {
   const { names, steps, slot, findPrompt, openSettings, isGone } = context;
   const ids = steps.map((step) => step.id);
   const refusalsBefore = countRefusals(ids);
-  const wasJustRefused = ids.some((id) => refusedJustNow.has(id));
+  const wasJustRefused = wereJustRefused(ids);
   let turn: Turn | null = null;
-  let openPrompt: { kind: PromptKind; outcome: Promise<PromptOutcome> } | null = null;
+  let latestPrompt: (OpenedPrompt & { kind: PromptKind }) | null = null;
   let needsPrePrompt = true;
-  let isSilent = false;
+  let isAbandoned = false;
   let wake = () => {};
 
   const report = (type: PermissionEvent["type"]) =>
@@ -69,7 +51,7 @@ export function startRun(context: RunContext): Run {
   const wasRefusedElsewhere = () => wasJustRefused || countRefusals(ids) !== refusalsBefore;
 
   const giveWay = () => {
-    if (slot?.isIgnored()) slot.close();
+    if (slot?.isIgnored()) latestPrompt?.close();
   };
 
   const releaseTurn = () => {
@@ -88,7 +70,7 @@ export function startRun(context: RunContext): Run {
       `request() for "${names.join(", ")}" has to show a prompt, but the screen does not render it. Add {permission.prompt} to the JSX, where "permission" is the result of usePermission().`,
     );
 
-  function show(kind: PromptKind, prompt: ResolvedPrompt, prompts: PromptSlot) {
+  function open(kind: PromptKind, prompt: ResolvedPrompt, prompts: PromptSlot): OpenedPrompt {
     const isPrePrompt = kind === "prePrompt";
     if (isPrePrompt && Platform.OS === "ios" && soundsLikeSystemButton(prompt.confirmLabel)) {
       giveHint(
@@ -96,33 +78,33 @@ export function startRun(context: RunContext): Run {
         `The button of the pre-prompt for "${names.join(", ")}" says "${prompt.confirmLabel}". App Review rejects buttons that look like the ones of the system dialog. Use "Continue" or "Next".`,
       );
     }
-    return prompts.open({
+    const opened = prompts.open({
       kind,
-      isCustom: prompt.render !== undefined,
+      prompt,
       onShown: () => report(isPrePrompt ? "prePromptShown" : "blockedPromptShown"),
-      onConfirm: isPrePrompt ? () => prompts.close("confirmed") : openSettings,
+      onConfirm: isPrePrompt ? () => opened.close("confirmed") : openSettings,
       onMissingHost: explainMissingHost,
     });
+    return opened;
   }
 
   async function present(kind: PromptKind): Promise<PromptOutcome | "changed"> {
     const prompt = slot && findPrompt(kind);
     if (!prompt) return "gone";
-    if (openPrompt?.kind !== kind) {
+    if (latestPrompt?.kind !== kind) {
       const pause = pauseBeforePrompt();
       if (pause) {
         await pause;
         return "changed";
       }
-      openPrompt = { kind, outcome: show(kind, prompt, slot) };
+      latestPrompt = { kind, ...open(kind, prompt, slot) };
     }
-    return Promise.race([openPrompt.outcome, nextChange()]);
+    return Promise.race([latestPrompt.outcome, nextChange()]);
   }
 
   async function explain(): Promise<boolean> {
     const outcome = await present("prePrompt");
     if (outcome === "changed") return true;
-    openPrompt = null;
     needsPrePrompt = false;
     if (outcome === "confirmed") report("prePromptConfirmed");
     if (outcome === "dismissed") {
@@ -145,10 +127,9 @@ export function startRun(context: RunContext): Run {
 
   async function ask(step: SystemStep): Promise<boolean> {
     const result = await askSystem(step, () => {
-      isSilent = true;
+      isAbandoned = true;
       releaseTurn();
     });
-    isSilent = false;
     if (!result) return false;
     if (hasAccess(result.status)) return true;
     if (result.sawDialog) rememberRefusal([step.id]);
@@ -175,23 +156,24 @@ export function startRun(context: RunContext): Run {
     }
   }
 
-  const unsubscribe = subscribeToStatuses(() => wake());
+  const wakeUp = () => wake();
+  const stopListening = [subscribeToStatuses(wakeUp), subscribeToRefusals(wakeUp)];
   const result = run().finally(() => {
-    unsubscribe();
+    for (const stop of stopListening) stop();
     releaseTurn();
-    if (openPrompt) slot?.close();
+    latestPrompt?.close();
   });
 
   return {
     result,
-    isSilent: () => isSilent,
+    isAbandoned: () => isAbandoned,
     nudge() {
       turn?.knock();
       if (slot?.isIgnored()) slot.remount();
     },
     leave() {
       releaseTurn();
-      if (openPrompt) slot?.close();
+      latestPrompt?.close();
     },
   };
 }

@@ -64,6 +64,7 @@ export class Phone {
   #refusals = new Map<string, number>();
   #isFlagged = new Set<string>();
   #dialog: { name: string; close: (choice: Choice) => void } | null = null;
+  #picker: (() => void) | null = null;
   #lost: Array<() => void> = [];
 
   constructor(
@@ -97,6 +98,25 @@ export class Phone {
     await act(async () => {
       if (!this.#dialog) throw new Error("No dialog is open");
       this.#dialog.close(choice);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await settle();
+  }
+
+  async openPickerFor(ms: number) {
+    await act(async () => {
+      if (!this.#dialog) throw new Error("No dialog is open");
+      const { name, close } = this.#dialog;
+      this.#dialog = { name, close };
+      this.#picker = () => close("limited");
+      setAppState("active");
+    });
+    await pass(ms);
+  }
+
+  async closePicker() {
+    await act(async () => {
+      this.#picker?.();
       await vi.advanceTimersByTimeAsync(0);
     });
     await settle();
@@ -147,8 +167,8 @@ export class Phone {
       const isAfterOnce = name === "backgroundLocation" && this.#read("location") !== "granted";
       return access === "undetermined" && !isAfterOnce;
     }
-    const isUpgrade = access === "limited";
-    return isUpgrade || (!this.#hasAccess(name) && (this.#refusals.get(name) ?? 0) < 2);
+    const isComplete = access === "granted" || access === "once";
+    return !isComplete && (this.#refusals.get(name) ?? 0) < 2;
   }
 
   #hasAccess(name: string): boolean {
@@ -233,6 +253,7 @@ export class Phone {
       openSettings: async () => this.#openSettings(),
       openPhotoPicker: async () => {
         this.pickers.push("photos");
+        if (this.isSilent) await new Promise<void>((resolve) => this.#lost.push(resolve));
       },
       openContactPicker: async () => {
         this.pickers.push("contacts");

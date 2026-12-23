@@ -1,7 +1,8 @@
 import { Platform } from "react-native";
+import type { ResolvedPrompt } from "../core/prompt-options";
 import type { PromptKind } from "../core/prompt-texts";
+import { FASTEST_HUMAN_ACTION_MS } from "../core/timing";
 import { currentSystem } from "../system/current-system";
-import { FASTEST_HUMAN_ACTION_MS } from "./statuses";
 
 const PAUSE_BETWEEN_MODALS_MS = 600;
 
@@ -9,24 +10,29 @@ export type PromptOutcome = "confirmed" | "dismissed" | "skipped" | "gone";
 
 export interface PromptRequest {
   kind: PromptKind;
-  isCustom: boolean;
+  prompt: ResolvedPrompt;
   onShown: () => void;
   onConfirm: () => void;
   onMissingHost: () => void;
 }
 
+export interface OpenedPrompt {
+  readonly outcome: Promise<PromptOutcome>;
+  readonly close: (outcome?: PromptOutcome) => void;
+}
+
 export interface OpenPrompt {
   readonly key: number;
   readonly kind: PromptKind;
+  readonly prompt: ResolvedPrompt;
   readonly confirm: () => void;
   readonly dismiss: () => void;
   readonly skip: () => void;
 }
 
 export interface PromptSlot {
-  open: (request: PromptRequest) => Promise<PromptOutcome>;
-  close: (outcome?: PromptOutcome) => void;
-  redraw: () => void;
+  open: (request: PromptRequest) => OpenedPrompt;
+  redraw: (findPrompt: (kind: PromptKind) => ResolvedPrompt | null) => void;
   remount: () => void;
   isIgnored: () => boolean;
   addHost: (host: object) => () => void;
@@ -95,38 +101,46 @@ export function createPromptSlot(): PromptSlot {
   return {
     open(request) {
       close();
-      return new Promise((finish) => {
-        const opened: State = { ...request, openedAt: Date.now(), isSeen: false, finish };
-        const whileOpen = (action: () => void) => () => {
-          if (state === opened) action();
-        };
-        state = opened;
-        show({
-          key: nextKey(),
-          kind: request.kind,
-          confirm: whileOpen(request.onConfirm),
-          dismiss: whileOpen(() => close("dismissed")),
-          skip: whileOpen(() => close("skipped")),
-        });
-        markAsSeen();
-        if (opened.isSeen) return;
-        const giveUp = whileOpen(() => {
-          if (opened.isSeen) return;
-          request.onMissingHost();
-          close("skipped");
-        });
-        setTimeout(giveUp, currentSystem().isMock ? 0 : FASTEST_HUMAN_ACTION_MS);
+      let finish: State["finish"] = () => {};
+      const outcome = new Promise<PromptOutcome>((resolve) => {
+        finish = resolve;
       });
+      const opened: State = { ...request, openedAt: Date.now(), isSeen: false, finish };
+      const isOpen = () => state === opened;
+      const closeAs = (reason?: PromptOutcome) => {
+        if (isOpen()) close(reason);
+      };
+      const giveUp = () => {
+        if (!isOpen() || opened.isSeen) return;
+        request.onMissingHost();
+        closeAs("skipped");
+      };
+
+      state = opened;
+      show({
+        key: nextKey(),
+        kind: request.kind,
+        prompt: request.prompt,
+        confirm: () => isOpen() && request.onConfirm(),
+        dismiss: () => closeAs("dismissed"),
+        skip: () => closeAs("skipped"),
+      });
+      markAsSeen();
+      setTimeout(giveUp, currentSystem().isMock ? 0 : FASTEST_HUMAN_ACTION_MS);
+      return { outcome, close: closeAs };
     },
-    close,
-    redraw() {
-      if (view) show({ ...view });
+    redraw(findPrompt) {
+      if (!view) return;
+      const prompt = findPrompt(view.kind);
+      if (prompt) show({ ...view, prompt });
+      else close();
     },
     remount() {
       if (view) show({ ...view, key: nextKey() });
     },
     isIgnored: () =>
-      state?.isCustom === true &&
+      state !== null &&
+      view?.prompt.render !== undefined &&
       state.isSeen &&
       Date.now() - state.openedAt >= FASTEST_HUMAN_ACTION_MS,
     addHost(host) {

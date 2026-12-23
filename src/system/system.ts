@@ -1,4 +1,5 @@
 import { Linking, Platform } from "react-native";
+import { FASTEST_HUMAN_ACTION_MS } from "../core/timing";
 import type { AnyPermission, CheckedStatus, PermissionStatus } from "../types";
 import {
   type ExpoFunctions,
@@ -23,7 +24,7 @@ export interface SystemStep {
   id: string;
   name: string;
   dialogProof: DialogProof;
-  mayTakeLong: boolean;
+  mayTakeLong?: boolean;
   manifestNames: readonly string[];
   check: () => PermissionStatus | Promise<CheckedStatus>;
   request: () => Promise<SystemAnswer>;
@@ -66,7 +67,7 @@ function manifestNames(plan: NativePlan | null): readonly string[] {
 }
 
 function settledStep(id: string, status: CheckedStatus, explain = () => {}): SystemStep {
-  const answer = async () => {
+  const check = async () => {
     explain();
     return status;
   };
@@ -74,10 +75,9 @@ function settledStep(id: string, status: CheckedStatus, explain = () => {}): Sys
     id,
     name: id,
     dialogProof: "status",
-    mayTakeLong: false,
     manifestNames: [],
-    check: answer,
-    request: async () => ({ status: await answer(), sawDialog: false }),
+    check,
+    request: async () => ({ status: await check() }),
   };
 }
 
@@ -197,12 +197,11 @@ function findNativePicker(name: string): (() => Promise<void>) | undefined {
 }
 
 export async function openWiderAccess(name: string): Promise<boolean> {
-  const openPicker = findExpoPicker(name) ?? findNativePicker(name);
-  if (openPicker) {
-    await openPicker();
-    return true;
-  }
-  if (Platform.OS !== "android" || !WIDENED_BY_ANDROID.has(name)) return false;
-  await findStep(name).request();
-  return true;
+  const isAndroid = Platform.OS === "android";
+  const askAgain = isAndroid && WIDENED_BY_ANDROID.has(name) ? findStep(name).request : null;
+  const open = findExpoPicker(name) ?? findNativePicker(name) ?? askAgain;
+  if (!open) return false;
+  const startedAt = Date.now();
+  await open();
+  return !isAndroid || Date.now() - startedAt >= FASTEST_HUMAN_ACTION_MS;
 }

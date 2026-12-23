@@ -31,7 +31,8 @@ jobs:
         if: matrix.react-native == 'latest'
         run: >-
           npm install --no-save --force
-          react@latest react-test-renderer@latest @types/react@latest
+          react@latest react-test-renderer@latest
+          @types/react@latest @types/react-test-renderer@latest
           react-native@latest react-native-permissions@latest
       - run: npm run lint
       - run: npm run typecheck

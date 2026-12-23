@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type StepOverrides,
+  countAppStateListeners,
   createStep,
   deferred,
   flush,
@@ -134,6 +135,30 @@ describe("whether a dialog appeared", () => {
     const asked = askWithAnswer({ dialogProof: "status" });
     await asked.reply("blocked", false);
     expect(asked.result).toEqual({ status: "blocked", sawDialog: false });
+  });
+});
+
+describe("an answer just before the limit", () => {
+  it.each([true, false])("is not taken for silence (answered: %s)", async (isAnswered) => {
+    const check = deferred<CheckedStatus>();
+    const asked = askWithAnswer({ check: () => check.promise });
+    await vi.advanceTimersByTimeAsync(4_900);
+    if (isAnswered) await asked.reply("blocked");
+    else asked.fail(new Error("Broken"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    check.resolve("blocked");
+    await flush();
+    expect(asked.onSilence).not.toHaveBeenCalled();
+    expect(asked.result).toEqual(isAnswered ? { status: "blocked", sawDialog: true } : null);
+  });
+
+  it("leaves nothing behind", async () => {
+    const answered = askWithAnswer();
+    await answered.reply("granted");
+    useAndroid();
+    ask(createStep("camera", { dialogProof: "time", request: () => new Promise(() => {}) }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(countAppStateListeners()).toBe(0);
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { takeTurn } from "./turns";
+import { forgetTurns, takeTurn } from "./turns";
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -92,4 +92,18 @@ it("lets those who wait knock again, but not the one whose turn it is", () => {
   second.knock();
   expect(holder).toHaveBeenCalledTimes(1);
   first.release();
+});
+
+it("ends every wait when the line is forgotten", async () => {
+  const { order, join } = line();
+  join("first");
+  join("second");
+  await settle();
+  forgetTurns();
+  await settle();
+  expect(order).toEqual(["first", "second left"]);
+
+  join("third").release();
+  await settle();
+  expect(order).toEqual(["first", "second left", "third"]);
 });

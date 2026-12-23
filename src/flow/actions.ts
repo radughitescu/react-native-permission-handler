@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { combineStatuses } from "../core/status";
+import { LONGEST_SILENCE_MS } from "../core/timing";
 import { currentSystem } from "../system/current-system";
 import { type SystemStep, stepIdsOf } from "../system/system";
 import { reportMistake } from "../system/warn-once";
@@ -7,7 +8,7 @@ import type { AnyPermission, PermissionStatus } from "../types";
 import { emit } from "./config";
 import { watchForeground } from "./foreground";
 import { startRun } from "./run";
-import { LONGEST_SILENCE_MS, checkSteps, refreshStatuses, statusOfStep } from "./statuses";
+import { checkSteps, refreshStatuses, statusOfStep } from "./statuses";
 import { takeTurn } from "./turns";
 
 export function nameOf(permission: AnyPermission): string {
@@ -27,6 +28,12 @@ export function statusOf(permissions: readonly AnyPermission[]): PermissionStatu
 }
 
 export function uniqueSteps(permissions: readonly AnyPermission[]): readonly SystemStep[] {
+  if (permissions.length === 0) {
+    reportMistake(
+      "empty-list",
+      "The list of permissions is empty. Access to nothing is never granted: pass at least one permission.",
+    );
+  }
   const steps = new Map<string, SystemStep>();
   const { findSteps } = currentSystem();
   for (const step of permissions.flatMap(findSteps)) steps.set(step.id, step);
@@ -51,6 +58,7 @@ export async function openSettingsFor(permissions: readonly AnyPermission[]): Pr
 async function widen(permission: AnyPermission): Promise<void> {
   try {
     if (await currentSystem().openWiderAccess(nameOf(permission))) return;
+    if ((await checkAll([permission])) !== "limited") return;
   } catch (error) {
     reportMistake("package-failed", `Asking for more of "${nameOf(permission)}" failed.`, error);
   }

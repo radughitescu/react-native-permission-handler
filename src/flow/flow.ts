@@ -21,7 +21,6 @@ export interface Flow {
   readonly slot: PromptSlot;
   readStatuses: () => StatusView;
   readUnknown: () => StatusView;
-  findPrompt: (kind: PromptKind) => ResolvedPrompt | null;
   update: (permissions: readonly AnyPermission[], options: PermissionOptions) => void;
   attach: () => () => void;
   request: () => Promise<boolean>;
@@ -30,17 +29,10 @@ export interface Flow {
   requestMore: () => Promise<void>;
 }
 
-interface Answer {
-  promise: Promise<boolean>;
-  give: (isGranted: boolean) => void;
-}
-
-function createAnswer(): Answer {
-  let give: Answer["give"] = () => {};
-  const promise = new Promise<boolean>((resolve) => {
-    give = resolve;
-  });
-  return { promise, give };
+interface Request {
+  latestRun: Run;
+  answer: Promise<boolean>;
+  settle: (isGranted: boolean) => void;
 }
 
 export function keyOf(permissions: readonly AnyPermission[]): string {
@@ -56,8 +48,7 @@ export function createFlow(
   let permissions = initialPermissions;
   let options = initialOptions;
   let isAttached = false;
-  let latestRun: Run | null = null;
-  let answer: Answer | null = null;
+  let request: Request | null = null;
 
   const view = (read: (permission: AnyPermission) => PermissionStatus): StatusView => {
     const statuses = initialPermissions.map(read);
@@ -71,39 +62,42 @@ export function createFlow(
   const unknown = view(() => "unknown");
   let latestView = unknown;
 
-  const findPrompt = (kind: PromptKind) => {
+  const findPrompt = (kind: PromptKind): ResolvedPrompt | null => {
     const ids = [...new Set(permissions.flatMap(stepIdsOf))];
     const blocked = ids.filter((id) => statusOfStep(id) === "blocked");
     return resolvePrompt(kind, options[kind], readConfig()[kind], {
       permissions: names,
-      steps: kind === "blockedPrompt" && blocked.length > 0 ? blocked : names,
+      steps: blocked.length > 0 ? blocked : names,
       os: Platform.OS,
     });
   };
 
   const openSettings = () => openSettingsFor(permissions);
 
-  function start(): Promise<boolean> {
-    const current = answer ?? createAnswer();
-    answer = current;
+  function start(): Run {
     const run: Run = startRun({
       names,
       steps: uniqueSteps(permissions),
       slot,
       findPrompt,
       openSettings: () => void openSettings(),
-      isGone: () => !isAttached || latestRun !== run,
+      isGone: () => !isAttached || request?.latestRun !== run,
     });
-    latestRun = run;
     void run.result.then((isGranted) => {
-      if (answer !== current || (latestRun !== run && !isGranted)) return;
-      const newerRun = latestRun === run ? null : latestRun;
-      latestRun = null;
-      answer = null;
-      newerRun?.leave();
-      current.give(isGranted);
+      if (!request || (request.latestRun !== run && !isGranted)) return;
+      const { settle } = request;
+      request = null;
+      settle(isGranted);
     });
-    return current.promise;
+    return run;
+  }
+
+  function open(): Request {
+    let settle: Request["settle"] = () => {};
+    const answer = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    return { latestRun: start(), answer, settle };
   }
 
   return {
@@ -117,26 +111,26 @@ export function createFlow(
       return latestView;
     },
     readUnknown: () => unknown,
-    findPrompt,
     update(nextPermissions, nextOptions) {
       const isSame = options === nextOptions;
       permissions = nextPermissions;
       options = nextOptions;
-      if (!isSame) slot.redraw();
+      if (!isSame) slot.redraw(findPrompt);
     },
     attach() {
       isAttached = true;
       return () => {
         isAttached = false;
         queueMicrotask(() => {
-          if (!isAttached) latestRun?.leave();
+          if (!isAttached) request?.latestRun.leave();
         });
       };
     },
     request() {
-      if (!answer || !latestRun || latestRun.isSilent()) return start();
-      latestRun.nudge();
-      return answer.promise;
+      if (!request) request = open();
+      else if (request.latestRun.isAbandoned()) request.latestRun = start();
+      else request.latestRun.nudge();
+      return request.answer;
     },
     check: () => checkAll(permissions),
     openSettings,

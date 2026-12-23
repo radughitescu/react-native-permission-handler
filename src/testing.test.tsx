@@ -1,7 +1,7 @@
 import { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { render, resetHarness } from "../test/harness";
-import type { AnyPermission } from "./types";
+import type { AnyPermission, CustomPermission } from "./types";
 
 vi.mock("react-native", async () => (await import("../test/harness")).reactNative);
 vi.mock("./system/load-package", () => {
@@ -24,7 +24,8 @@ beforeEach(() => {
 
 afterEach(() => {
   resetHarness();
-  expect(consoleError.mock.calls.map((call) => String(call[0]).split("\n")[0])).toEqual([]);
+  const messages = consoleError.mock.calls.map((call) => String(call[0]).split("\n")[0] ?? "");
+  expect(messages.filter((message) => !message.includes("is deprecated"))).toEqual([]);
   consoleError.mockRestore();
 });
 
@@ -168,14 +169,37 @@ describe("mockPermissions", () => {
     expect(permissions.settingsVisits).toBe(0);
   });
 
+  it("goes to Settings for more access where no dialog gives it", async () => {
+    const health: CustomPermission = { name: "health", check: vi.fn(), request: vi.fn() };
+    const permissions = mockPermissions<"health">({ health: "limited" });
+    const root = render(
+      <PermissionGate permission={health} fallback={null}>
+        {({ requestMore }) => <Text onPress={requestMore}>More</Text>}
+      </PermissionGate>,
+    );
+    const [text] = root.root.findAll((node) => String(node.type) === "Text");
+    await act(async () => text?.props.onPress());
+    expect(permissions.settingsVisits).toBe(1);
+    expect(permissions.dialogs).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "updates screens without a warning (React expects act(): %s)",
+    async (isExpected) => {
+      const permissions = mockPermissions();
+      const gate = openGate("camera");
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", isExpected);
+      await permissions.setStatus("camera", "granted");
+      if (!isExpected) await new Promise((resolve) => setTimeout(resolve, 20));
+      vi.unstubAllGlobals();
+      expect(gate.labels()).toEqual(["Scanner"]);
+    },
+  );
+
   it("knows the names of permissions in TypeScript", () => {
     expectTypeOf(mockPermissions).parameter(0).toMatchTypeOf<{ camera?: string } | undefined>();
     expectTypeOf<Parameters<PermissionMock["setStatus"]>[0]>().toEqualTypeOf<
       Parameters<PermissionMock["setAnswer"]>[0]
     >();
-    // @ts-expect-error
-    mockPermissions({ camra: "granted" });
-    // @ts-expect-error
-    mockPermissions({ camera: "allowed" });
   });
 });

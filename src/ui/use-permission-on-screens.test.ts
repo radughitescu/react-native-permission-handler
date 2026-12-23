@@ -3,6 +3,7 @@ import { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   catchRejections,
+  countAppStateListeners,
   hasActivity,
   mountInActivity,
   resetHarness,
@@ -104,6 +105,25 @@ describe("two components that need different permissions", () => {
     expect(answers.map((answer) => answer.value)).toEqual([true, true]);
   });
 
+  it.each([
+    ["ios", 600],
+    ["android", 0],
+  ] as const)("show prompts in a row on %s after a pause of %i ms", async (os, pause) => {
+    phone = new Phone(os, "react-native-permissions");
+    const first = openPermission("camera", withPrePrompt);
+    const second = openPermission("microphone", withPrePrompt);
+    await first.request();
+    await second.request();
+    const [host] = first.root.root.findAll((node) => String(node.type) === "Modal");
+    await act(async () => {
+      host?.props.onRequestClose();
+      await vi.advanceTimersByTimeAsync(pause > 0 ? pause - 1 : 0);
+    });
+    if (pause > 0) expect(second.texts()).toEqual([]);
+    await pass(1);
+    expect(second.texts()).toContain("Continue");
+  });
+
   it("go on when the one whose turn it is disappears", async () => {
     const first = openPermission("camera", withPrePrompt);
     const second = openPermission("microphone", withPrePrompt);
@@ -120,17 +140,43 @@ describe("two components that need different permissions", () => {
   });
 
   it("are not held up by a dialog that is followed by a picker", async () => {
-    const photos = openPermission("photos");
-    const camera = openPermission("camera");
-    const answer = await photos.request();
+    const both = openPermission(["photos", "location"]);
+    const camera = openPermission("camera", withPrePrompt);
+    const answer = await both.request();
     await camera.request();
-    await pass(5_000);
+    await phone.openPickerFor(5_000);
+    await settle();
+    expect(camera.texts()).toContain("Continue");
+
+    await phone.closePicker();
+    expect(both.current.statuses.photos).toBe("limited");
     expect(phone.dialogs).toEqual(["photos"]);
     expect(answer.value).toBe("none");
+
+    await camera.tap("Continue");
+    await phone.allow();
+    expect(phone.dialogs).toEqual(["photos", "camera", "location"]);
+    await both.request();
+    expect(phone.dialogs).toHaveLength(3);
+    await phone.allow();
+    expect(answer.value).toBe(true);
   });
 });
 
 describe("a component that goes away", () => {
+  it("leaves no listener behind", async () => {
+    phone.set("photos", "limited");
+    const photos = openPermission("photos");
+    const camera = openPermission("camera");
+    await settle();
+    await act(async () => photos.current.requestMore());
+    await camera.request();
+    await phone.refuse();
+    await photos.unmount();
+    await camera.unmount();
+    expect(countAppStateListeners()).toBe(0);
+  });
+
   it("takes its prompt with it", async () => {
     const camera = openPermission("camera", withPrePrompt);
     const answer = await camera.request();
@@ -145,6 +191,16 @@ describe("a component that goes away", () => {
     await camera.unmount();
     await phone.allow();
     expect(answer.value).toBe(true);
+  });
+
+  it("ends its wait at once", async () => {
+    const first = openPermission("camera", withPrePrompt);
+    const second = openPermission("microphone");
+    await first.request();
+    const answer = await second.request();
+    expect(answer.value).toBe("none");
+    await second.unmount();
+    expect(answer.value).toBe(false);
   });
 
   it("asks for nothing more", async () => {
@@ -331,6 +387,16 @@ describe("a prompt that is not on the screen", () => {
 
     expect(screen.texts()).toContain("Continue");
     expect(output.all()).toEqual([]);
+  });
+
+  it("ends the flow when the hook turns it off", async () => {
+    const camera = openPermission("camera", withPrePrompt);
+    const answer = await camera.request();
+    camera.update({});
+    await settle();
+    expect(answer.value).toBe(false);
+    expect(camera.texts()).toEqual([]);
+    expect(phone.dialogs).toEqual([]);
   });
 
   it("ends the flow when it is removed", async () => {
@@ -547,6 +613,76 @@ describe("requestMore()", () => {
     expect(phone.settingsVisits).toBe(1);
   });
 
+  it("opens Settings when the picker fails, and names the error", async () => {
+    phone.set("contacts", "limited");
+    const contacts = openPermission("contacts");
+    await settle();
+    vi.spyOn(phone.pickers, "push").mockImplementationOnce(() => {
+      throw new Error("No picker");
+    });
+    await act(async () => contacts.current.requestMore());
+    expect(phone.settingsVisits).toBe(1);
+    expect(output.errors()[0]).toMatch(/"contacts".*#package-failed/s);
+  });
+
+  it("does not hold up others while the picker is open", async () => {
+    phone.set("photos", "limited");
+    phone.isSilent = true;
+    const photos = openPermission("photos");
+    const camera = openPermission("camera");
+    await settle();
+    let isDone = false;
+    act(() => {
+      void photos.current.requestMore().then(() => {
+        isDone = true;
+      });
+    });
+    await settle();
+    phone.isSilent = false;
+    await camera.request();
+    expect(phone.dialogs).toEqual([]);
+    await pass(4_000);
+    expect(phone.openDialog).toBe("camera");
+    expect(isDone).toBe(false);
+
+    await phone.deliverLostAnswers();
+    expect(isDone).toBe(true);
+  });
+
+  it("ends when Android loses the answer", async () => {
+    phone = new Phone("android", "react-native-permissions");
+    phone.set("location", "limited");
+    const location = openPermission("location");
+    await settle();
+    phone.isSilent = true;
+    let isDone = false;
+    act(() => {
+      void location.current.requestMore().then(() => {
+        isDone = true;
+      });
+    });
+    await pass(4_500);
+    expect(isDone).toBe(false);
+    await pass(500);
+    expect(isDone).toBe(true);
+  });
+
+  it.each([
+    ["opens Settings when Android shows no dialog any more", "limited", 1],
+    ["is content when Android gives full access without a dialog", "granted", 0],
+  ] as const)("%s", async (_, access, settingsVisits) => {
+    phone = new Phone("android", "react-native-permissions");
+    phone.set("location", "limited", 2);
+    const location = openPermission("location");
+    await settle();
+    act(() => void location.current.requestMore());
+    phone.set("location", access, 2);
+    await settle();
+    expect(phone.requests).toEqual(["location"]);
+    expect(phone.dialogs).toEqual([]);
+    expect(phone.settingsVisits).toBe(settingsVisits);
+  });
+
   it("asks for the precise location on Android", async () => {
     phone = new Phone("android", "react-native-permissions");
     phone.set("location", "limited");
@@ -581,7 +717,7 @@ describe("a permission of the app's own", () => {
     return {
       name: "health",
       check: vi.fn(async () => status),
-      request: vi.fn(async () => {
+      request: vi.fn(async (): Promise<CheckedStatus> => {
         status = "granted";
         return status;
       }),
@@ -624,6 +760,65 @@ describe("a permission of the app's own", () => {
     await pass(5_000);
     const second = await permission.request();
     expect([first.value, second.value]).toEqual([true, true]);
+  });
+
+  async function askTwice() {
+    const health = createHealth();
+    let refuse = () => {};
+    let fail = () => {};
+    health.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          refuse = () => resolve("denied");
+          fail = () => reject(new Error("Broken"));
+        }),
+    );
+    const permission = openPermission(health, withPrePrompt);
+    await permission.request();
+    await permission.tap("Continue");
+    await pass(5_000);
+    const answer = await permission.request();
+    expect(permission.texts()).toContain("Continue");
+    return { health, permission, answer, refuse: () => refuse(), fail: () => fail() };
+  }
+
+  it("keeps the prompt of a new attempt when an earlier one fails late", async () => {
+    const { permission, answer, fail } = await askTwice();
+    await act(async () => fail());
+    await settle();
+    await permission.tap("Continue");
+    expect(answer.value).toBe(true);
+  });
+
+  it("ends a new attempt when an earlier one is refused late", async () => {
+    const { health, permission, answer, refuse } = await askTwice();
+    await act(async () => refuse());
+    await settle();
+    expect(permission.texts()).toEqual([]);
+    expect(answer.value).toBe(false);
+    expect(health.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a late refusal of the earlier attempt, but not late access", async () => {
+    const health = createHealth();
+    const late: Array<(status: CheckedStatus) => void> = [];
+    health.request.mockImplementation(() => new Promise((resolve) => late.push(resolve)));
+    const permission = openPermission(health);
+    const answers = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      answers.push(await permission.request());
+      await pass(5_000);
+    }
+    expect(late).toHaveLength(3);
+
+    await act(async () => late[0]?.("denied"));
+    await settle();
+    expect(answers.map((answer) => answer.value)).toEqual(["none", "none", "none"]);
+
+    health.check.mockResolvedValue("granted");
+    await act(async () => late[1]?.("granted"));
+    await settle();
+    expect(answers.map((answer) => answer.value)).toEqual([true, true, true]);
   });
 
   it("gives false, and no prompt, when its request fails", async () => {

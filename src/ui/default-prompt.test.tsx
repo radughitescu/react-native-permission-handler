@@ -57,9 +57,9 @@ function open(kind: PromptKind) {
   return { ...screen, find, confirm, dismiss, onNeverShown };
 }
 
-function styleOf(node: ReactTestInstance): Record<string, unknown> {
+function styleOf(node: ReactTestInstance, pressed = false): Record<string, unknown> {
   const { style } = node.props;
-  const resolved = typeof style === "function" ? style({ pressed: false }) : style;
+  const resolved = typeof style === "function" ? style({ pressed }) : style;
   return Object.assign({}, ...[resolved].flat(3));
 }
 
@@ -190,7 +190,7 @@ describe("a modal that iOS does not show", () => {
     if (place === "android") useAndroid();
     else vi.stubEnv("NODE_ENV", "test");
     const screen = open("prePrompt");
-    await pass(10_000);
+    for (let second = 0; second < 5; second += 1) await pass(1_000);
     expect(screen.onNeverShown).not.toHaveBeenCalled();
   });
 
@@ -210,4 +210,15 @@ describe("a modal that iOS does not show", () => {
     await phone.allow();
     expect(answer.value).toBe(true);
   });
+});
+
+it("shows on both buttons that they are pressed", () => {
+  useAndroid();
+  const buttons = open("prePrompt").find("Pressable");
+  expect(buttons).toHaveLength(2);
+  for (const button of buttons) {
+    expect(styleOf(button, true)).not.toEqual(styleOf(button));
+    expect(styleOf(button, true)).toMatchObject({ opacity: expect.any(Number) });
+    expect(styleOf(button).opacity).toBeUndefined();
+  }
 });

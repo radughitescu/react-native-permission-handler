@@ -8,14 +8,12 @@ import {
   statusOf,
 } from "../core/knowledge";
 import type { Condition } from "../core/next-step";
+import { FASTEST_HUMAN_ACTION_MS, LONGEST_SILENCE_MS } from "../core/timing";
 import type { SystemStep } from "../system/system";
 import { reportMistake } from "../system/warn-once";
 import type { CheckedStatus, PermissionStatus } from "../types";
 import { emit } from "./config";
 import { onReturnToForeground, watchForeground } from "./foreground";
-
-export const LONGEST_SILENCE_MS = 5_000;
-export const FASTEST_HUMAN_ACTION_MS = 1_000;
 
 interface Entry {
   step: SystemStep;
@@ -74,7 +72,7 @@ export function conditionOfStep(id: string): Condition {
 }
 
 export function wasRefused(id: string): boolean {
-  return entries.get(id)?.knowledge.wasRefused ?? false;
+  return entries.get(id)?.knowledge.wasRefused === true;
 }
 
 export function learnAnswer(step: SystemStep, status: CheckedStatus, sawDialog: boolean): void {
