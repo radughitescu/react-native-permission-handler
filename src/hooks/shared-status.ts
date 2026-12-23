@@ -1,8 +1,20 @@
 import type { PermissionEngine, PermissionStatus } from "../types";
 
-export type StatusListener = (status: PermissionStatus) => void;
+export interface StatusNews {
+  status: PermissionStatus;
+  askedAt: number;
+  justDenied?: boolean;
+}
+
+export type StatusListener = (news: StatusNews) => void;
 
 const listenersByEngine = new WeakMap<PermissionEngine, Map<string, Set<StatusListener>>>();
+let lastMoment = 0;
+
+export function nextMoment(): number {
+  lastMoment += 1;
+  return lastMoment;
+}
 
 export function subscribeToStatus(
   engine: PermissionEngine,
@@ -23,11 +35,11 @@ export function subscribeToStatus(
 export function publishStatus(
   engine: PermissionEngine,
   permission: string,
-  status: PermissionStatus,
+  news: StatusNews,
   source?: StatusListener,
 ): void {
   const listeners = listenersByEngine.get(engine)?.get(permission) ?? [];
   for (const listener of [...listeners]) {
-    if (listener !== source) listener(status);
+    if (listener !== source) listener(news);
   }
 }

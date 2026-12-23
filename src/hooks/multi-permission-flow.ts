@@ -74,6 +74,7 @@ export function createMultiPermissionFlow(
   const listeners = new Set<() => void>();
   let queue: string[] = [];
   let isRunning = false;
+  let isAccessAnnounced = false;
   let isConnected = true;
   let generation = 0;
   let snapshot: MultiPermissionFlowSnapshot = {
@@ -89,7 +90,13 @@ export function createMultiPermissionFlow(
     return Object.fromEntries([...uniqueEntries(entries).keys()].map((key) => [key, stateOf(key)]));
   }
 
+  function hasAllAccess(): boolean {
+    const states = [...slots.keys()].map(stateOf);
+    return states.length > 0 && states.every(hasAccess);
+  }
+
   function publish(activePermission: string | null = snapshot.activePermission): void {
+    if (!hasAllAccess()) isAccessAnnounced = false;
     const statuses = readStatuses(readOptions().permissions);
     const keys = Object.keys(statuses);
     const isUnchanged =
@@ -113,7 +120,7 @@ export function createMultiPermissionFlow(
       onDeny: entry?.onDeny,
       onBlock: entry?.onBlock,
       onSettingsReturn: entry?.onSettingsReturn,
-      onSettled: (cause, gaveAccess) => handleSettled(key, cause, gaveAccess),
+      onSettled: (cause, isNewAccess) => handleSettled(key, cause, isNewAccess),
     };
   }
 
@@ -164,7 +171,15 @@ export function createMultiPermissionFlow(
     }
     if (activePermission === null) return;
     if (!slots.has(activePermission)) advance();
-    else if (unchecked.includes(activePermission)) checkActive(activePermission);
+    else if (unchecked.includes(activePermission)) void slots.get(activePermission)?.flow.check();
+  }
+
+  function start(keys: string[]): number {
+    generation += 1;
+    queue = keys;
+    isRunning = true;
+    publish(null);
+    return generation;
   }
 
   function stop(): void {
@@ -173,9 +188,16 @@ export function createMultiPermissionFlow(
     publish(null);
   }
 
+  function isBusy(): boolean {
+    const { activePermission } = snapshot;
+    const active = activePermission === null ? undefined : slots.get(activePermission);
+    return isRunning && !active?.flow.isUnanswered();
+  }
+
   function announceAllGranted(): void {
-    const states = [...slots.keys()].map(stateOf);
-    if (states.length > 0 && states.every(hasAccess)) void runCallback(readOptions().onAllGranted);
+    if (!hasAllAccess()) return;
+    isAccessAnnounced = true;
+    void runCallback(readOptions().onAllGranted);
   }
 
   function advance(): void {
@@ -194,68 +216,70 @@ export function createMultiPermissionFlow(
     queue = queue.filter((queued) => queued !== key);
   }
 
+  function leaveQueueTogether(key: string): void {
+    const permissionOf = (queued: string) => slots.get(queued)?.flow.permission;
+    queue = queue.filter((queued) => permissionOf(queued) !== permissionOf(key));
+  }
+
   function openPrompt(key: string): void {
     slots.get(key)?.flow.reopenPrompt();
     const state = stateOf(key);
-    if (hasNothingToAsk(state) || state === "checking") checkActive(key);
+    if (hasNothingToAsk(state) || state === "checking") void slots.get(key)?.flow.check();
   }
 
-  function checkActive(key: string): void {
-    const startedIn = generation;
-    void slots
-      .get(key)
-      ?.flow.check()
-      .then(() => {
-        const isStillActive = generation === startedIn && snapshot.activePermission === key;
-        if (!isStillActive || !hasNothingToAsk(stateOf(key))) return;
-        leaveQueue(key);
-        advance();
-      });
-  }
-
-  function handleSettled(key: string, cause: SettleCause, gaveAccess: boolean): void {
+  function handleSettled(key: string, cause: SettleCause, isNewAccess: boolean): void {
     if (!isRunning) {
-      if (gaveAccess) announceAllGranted();
+      if (isNewAccess && !isAccessAnnounced) announceAllGranted();
       return;
     }
     if (!queue.includes(key)) return;
 
+    const isWaiting = key !== snapshot.activePermission;
+    if (isWaiting && cause === "refusedElsewhere") {
+      leaveQueue(key);
+      return;
+    }
     const state = stateOf(key);
     const isRefused = state === "denied" || state === "blocked";
-    if (!isRefused && !isDone(state)) return;
-    if (cause === "sync" && isRefused && key !== snapshot.activePermission) return;
+    const isSettled = isWaiting ? isDone(state) : hasNothingToAsk(state);
+    if (!isRefused && !isSettled) return;
+    if (isRefused && isWaiting && cause === "sync") return;
 
-    leaveQueue(key);
+    if (cause === "refusedElsewhere") leaveQueueTogether(key);
+    else leaveQueue(key);
     const stops = isRefused && cause !== "dismissBlocked";
     if (stops && readOptions().strategy === "sequential") stop();
-    else advance();
+    else if (!isWaiting) advance();
   }
 
   async function request(): Promise<void> {
-    if (isRunning || !isConnected) return;
-    isRunning = true;
-    const startedIn = generation;
+    if (isBusy() || !isConnected) return;
     updateSlots();
+    const checked = [...slots.keys()];
+    const startedIn = start(checked);
     await Promise.all([...slots.values()].map(({ flow }) => flow.checkWith("always")));
-    if (generation !== startedIn) return;
+    if (generation !== startedIn || !isRunning) return;
 
     const entries = uniqueEntries(readOptions().permissions);
     for (const [key, entry] of entries) {
       if (stateOf(key) === "blockedPrompt") void runCallback(entry.onBlock);
     }
-    queue = [...entries.keys()].filter((key) => !hasNothingToAsk(stateOf(key)));
+    queue = [...entries.keys()].filter((key) =>
+      checked.includes(key)
+        ? queue.includes(key) && !hasNothingToAsk(stateOf(key))
+        : !isDone(stateOf(key)),
+    );
     advance();
   }
 
   function resume(): void {
-    if (readOptions().strategy !== "sequential" || !isConnected) return;
+    if (readOptions().strategy !== "sequential" || isBusy() || !isConnected) return;
     syncEntries();
     const pending = Object.entries(snapshot.statuses)
       .filter(([, state]) => !isDone(state))
       .map(([key]) => key);
     if (pending.length === 0) return;
-    queue = pending;
-    isRunning = true;
+    start(pending);
     advance();
   }
 

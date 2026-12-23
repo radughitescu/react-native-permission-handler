@@ -312,10 +312,40 @@ describe("transition — SYNC event", () => {
     }
   });
 
-  it("restarts the flow when access that existed is gone", () => {
+  it("opens no prompt when access that existed is gone", () => {
     for (const state of ["granted", "limited", "unavailable"] as const) {
-      expect(transition(state, { type: "SYNC", status: "denied" })).toBe("prePrompt");
-      expect(transition(state, { type: "SYNC", status: "blocked" })).toBe("blockedPrompt");
+      expect(transition(state, { type: "SYNC", status: "denied" })).toBe("denied");
+      expect(transition(state, { type: "SYNC", status: "blocked" })).toBe("blocked");
+    }
+  });
+
+  it("takes over what the user has just answered, and closes an open prompt", () => {
+    for (const state of [
+      "checking",
+      "prePrompt",
+      "blockedPrompt",
+      "granted",
+      "limited",
+      "denied",
+      "blocked",
+      "unavailable",
+    ] as const) {
+      for (const status of ["denied", "blocked"] as const) {
+        expect(transition(state, { type: "SYNC", status, justDenied: true })).toBe(status);
+      }
+    }
+  });
+
+  it("leaves a flow alone that has not started, or waits for its own result, after a refusal", () => {
+    for (const state of [
+      "idle",
+      "requesting",
+      "openingSettings",
+      "recheckingAfterSettings",
+    ] as const) {
+      for (const status of ["denied", "blocked"] as const) {
+        expect(transition(state, { type: "SYNC", status, justDenied: true })).toBe(state);
+      }
     }
   });
 
@@ -462,6 +492,8 @@ describe("transition — robustness: no state throws on any event", () => {
     { type: "SYNC", status: "blocked" },
     { type: "SYNC", status: "limited" },
     { type: "SYNC", status: "unavailable" },
+    { type: "SYNC", status: "denied", justDenied: true },
+    { type: "SYNC", status: "blocked", justDenied: true },
   ];
 
   for (const state of allStates) {

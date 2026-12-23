@@ -12,7 +12,18 @@ const REQUESTABLE_STATES: ReadonlySet<PermissionFlowState> = new Set<PermissionF
   "recheckingAfterSettings",
 ]);
 
-function sync(state: PermissionFlowState, status: PermissionStatus): PermissionFlowState {
+const STATES_UNMOVED_BY_REFUSAL: ReadonlySet<PermissionFlowState> = new Set<PermissionFlowState>([
+  "idle",
+  "requesting",
+  "openingSettings",
+  "recheckingAfterSettings",
+]);
+
+function sync(
+  state: PermissionFlowState,
+  status: PermissionStatus,
+  justDenied = false,
+): PermissionFlowState {
   if (state === "requesting" && !hasAccess(status)) return state;
 
   switch (status) {
@@ -21,17 +32,13 @@ function sync(state: PermissionFlowState, status: PermissionStatus): PermissionF
     case "unavailable":
       return status;
     case "denied":
-      return hasSettledWithoutPrompt(state) ? "prePrompt" : state;
     case "blocked":
-      if (hasSettledWithoutPrompt(state)) return "blockedPrompt";
-      return state === "prePrompt" ? "blocked" : state;
+      if (justDenied) return STATES_UNMOVED_BY_REFUSAL.has(state) ? state : status;
+      if (hasAccess(state) || state === "unavailable") return status;
+      return state === "prePrompt" && status === "blocked" ? "blocked" : state;
     default:
       return state;
   }
-}
-
-function hasSettledWithoutPrompt(state: PermissionFlowState): boolean {
-  return state === "granted" || state === "limited" || state === "unavailable";
 }
 
 export function transition(
@@ -40,7 +47,7 @@ export function transition(
 ): PermissionFlowState {
   if (event.type === "RESET") return "idle";
   if (event.type === "REQUEST") return REQUESTABLE_STATES.has(state) ? "requesting" : state;
-  if (event.type === "SYNC") return sync(state, event.status);
+  if (event.type === "SYNC") return sync(state, event.status, event.justDenied);
 
   switch (state) {
     case "idle":

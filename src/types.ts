@@ -61,7 +61,7 @@ export type PermissionFlowEvent =
   | { type: "OPEN_SETTINGS" }
   | { type: "SETTINGS_RETURN" }
   | { type: "RECHECK_RESULT"; status: PermissionStatus }
-  | { type: "SYNC"; status: PermissionStatus }
+  | { type: "SYNC"; status: PermissionStatus; justDenied?: boolean }
   | { type: "REFRESH" };
 
 /**
