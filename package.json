@@ -1,6 +1,6 @@
 {
   "name": "react-native-permission-handler",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Permission flows for React Native and Expo: a pre-prompt before the system dialog, a way back through Settings, and a status that stays correct. The defaults follow Apple's and Google's guidance.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
