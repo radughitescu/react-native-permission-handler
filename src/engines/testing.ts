@@ -2,6 +2,7 @@ import type { PermissionEngine, PermissionStatus } from "../types";
 
 export interface TestingEngine extends PermissionEngine {
   setStatus(permission: string, status: PermissionStatus): void;
+  setAnswer(permission: string, status: PermissionStatus): void;
   getRequestHistory(): Array<{
     permission: string;
     method: "check" | "request" | "openSettings" | "requestFullAccess";
@@ -12,8 +13,8 @@ export interface TestingEngine extends PermissionEngine {
 
 export interface TestingEngineOptions {
   /**
-   * When true, `request()` returns `"granted"` for permissions that have
-   * not been explicitly seeded via `initialStatuses` or `setStatus`. Useful
+   * When true, `request()` grants permissions that have not been explicitly
+   * seeded via `initialStatuses` or `setStatus`, until `reset()`. Useful
    * for happy-path tests that want to avoid setting up every permission.
    *
    * When false (default), both `check()` and `request()` return `"denied"`
@@ -35,6 +36,7 @@ export function createTestingEngine(
   const { autoGrantUnset = false, fullAccessResult = "granted" } = options;
   const initial = { ...initialStatuses };
   let statuses: Record<string, PermissionStatus> = { ...initial };
+  const answers = new Map<string, PermissionStatus>();
   let history: Array<{
     permission: string;
     method: "check" | "request" | "openSettings" | "requestFullAccess";
@@ -48,7 +50,13 @@ export function createTestingEngine(
 
     async request(permission: string): Promise<PermissionStatus> {
       history.push({ permission, method: "request" });
-      return statuses[permission] ?? (autoGrantUnset ? "granted" : "denied");
+      const answer = answers.get(permission);
+      if (answer) {
+        answers.delete(permission);
+        statuses[permission] = answer;
+      }
+      if (autoGrantUnset) statuses[permission] ??= "granted";
+      return statuses[permission] ?? "denied";
     },
 
     async openSettings(permission?: string): Promise<void> {
@@ -65,12 +73,17 @@ export function createTestingEngine(
       statuses[permission] = status;
     },
 
+    setAnswer(permission: string, status: PermissionStatus): void {
+      answers.set(permission, status);
+    },
+
     getRequestHistory() {
       return [...history];
     },
 
     reset(): void {
       statuses = { ...initial };
+      answers.clear();
       history = [];
     },
   };
