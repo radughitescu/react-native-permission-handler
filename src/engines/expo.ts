@@ -1,18 +1,22 @@
-import { Linking, Platform } from "react-native";
+import { Linking } from "react-native";
 import type { PermissionEngine, PermissionMetadata, PermissionStatus } from "../types";
-import { iosSettingsUrl } from "./ios-settings-links";
+import { type ExpoModuleName, loadExpoModule } from "./expo-modules";
 
-/**
- * iOS 14+ Core Location accuracy authorization level, as surfaced by
- * `expo-location` starting with Expo SDK 55.
- */
 export type LocationAccuracy = "full" | "reduced";
+
+const LOCATION_ACCURACIES = new Map<unknown, LocationAccuracy>([
+  ["full", "full"],
+  ["reduced", "reduced"],
+  ["fine", "full"],
+  ["coarse", "reduced"],
+]);
 
 type ExpoPermissionResponse = {
   status: string;
   canAskAgain: boolean;
   accessPrivileges?: "all" | "limited" | "none";
-  ios?: { accuracy?: LocationAccuracy };
+  ios?: object;
+  android?: object;
 };
 
 /**
@@ -20,15 +24,6 @@ type ExpoPermissionResponse = {
  * Expo-specific response fields that don't fit the `PermissionStatus` union.
  */
 export interface ExpoEngine extends PermissionEngine {
-  /**
-   * Returns the iOS location accuracy from the most recent `check` or
-   * `request` call on a location permission, or `null` if no location call
-   * has happened yet or the response did not include the `ios.accuracy`
-   * field. Only populated on iOS 14+ via Expo SDK 55+.
-   *
-   * Internal for v0.8.0 — not exposed on `PermissionHandlerResult` yet.
-   * Surface design for the hook-level API lives in v0.9.0 planning.
-   */
   getLastLocationAccuracy(): LocationAccuracy | null;
   requestFullAccess(permission: string): Promise<PermissionStatus>;
 }
@@ -57,13 +52,10 @@ export type ExpoPermissionEntry = ExpoPermissionModule | ExpoPermissionFunctions
 
 export interface ExpoEngineConfig {
   permissions?: Record<string, ExpoPermissionEntry>;
-  fullAccessPickers?: Record<string, () => Promise<void>>;
+  fullAccessPickers?: Record<string, () => Promise<unknown>>;
 }
 
-function resolveEntry(entry: ExpoPermissionEntry): {
-  get: () => Promise<ExpoPermissionResponse>;
-  request: () => Promise<ExpoPermissionResponse>;
-} {
+function resolveEntry(entry: ExpoPermissionEntry): ExpoPermissionFunctions {
   if ("get" in entry && "request" in entry) {
     return entry;
   }
@@ -85,173 +77,205 @@ function mapExpoStatus(result: ExpoPermissionResponse): PermissionStatus {
   return "unavailable";
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: dynamic require returns unknown module shapes
-function tryRequire(moduleName: string): any | null {
-  try {
-    return require(moduleName);
-  } catch {
-    return null;
-  }
+interface ExpoSource {
+  module: ExpoModuleName;
+  get: readonly string[];
+  request: readonly string[];
 }
 
-function discoverExpoModules(): Record<string, ExpoPermissionEntry> {
-  const permissions: Record<string, ExpoPermissionEntry> = {};
+const STANDARD_FUNCTIONS = {
+  get: ["getPermissionsAsync"],
+  request: ["requestPermissionsAsync"],
+} as const;
 
-  const camera = tryRequire("expo-camera");
-  if (camera) {
-    if (camera.getCameraPermissionsAsync) {
-      permissions.camera = {
-        get: () => camera.getCameraPermissionsAsync(),
-        request: () => camera.requestCameraPermissionsAsync(),
-      };
-    }
-    if (camera.getMicrophonePermissionsAsync) {
-      permissions.microphone = {
-        get: () => camera.getMicrophonePermissionsAsync(),
-        request: () => camera.requestMicrophonePermissionsAsync(),
-      };
-    }
-  }
+const FOREGROUND_LOCATION: ExpoSource = {
+  module: "expo-location",
+  get: ["getForegroundPermissionsAsync"],
+  request: ["requestForegroundPermissionsAsync"],
+};
 
-  const location = tryRequire("expo-location");
-  if (location) {
-    if (location.getForegroundPermissionsAsync) {
-      permissions.locationForeground = {
-        get: () => location.getForegroundPermissionsAsync(),
-        request: () => location.requestForegroundPermissionsAsync(),
-      };
-    }
-    if (location.getBackgroundPermissionsAsync) {
-      permissions.locationBackground = {
-        get: () => location.getBackgroundPermissionsAsync(),
-        request: () => location.requestBackgroundPermissionsAsync(),
-      };
-    }
-  }
+const IMAGE_PICKER_CAMERA: ExpoSource = {
+  module: "expo-image-picker",
+  get: ["getCameraPermissionsAsync"],
+  request: ["requestCameraPermissionsAsync"],
+};
 
-  const notifications = tryRequire("expo-notifications");
-  if (notifications?.getPermissionsAsync) {
-    permissions.notifications = notifications;
-  }
+const IMAGE_PICKER_LIBRARY: ExpoSource = {
+  module: "expo-image-picker",
+  get: ["getMediaLibraryPermissionsAsync"],
+  request: ["requestMediaLibraryPermissionsAsync"],
+};
 
-  const contacts = tryRequire("expo-contacts");
-  if (contacts?.getPermissionsAsync) {
-    permissions.contacts = contacts;
-  }
+const AUDIO_RECORDING: ExpoSource = {
+  module: "expo-audio",
+  get: ["getRecordingPermissionsAsync"],
+  request: ["requestRecordingPermissionsAsync"],
+};
 
-  const calendar = tryRequire("expo-calendar");
-  if (calendar) {
-    if (calendar.getCalendarPermissionsAsync) {
-      permissions.calendar = {
-        get: () => calendar.getCalendarPermissionsAsync(),
-        request: () => calendar.requestCalendarPermissionsAsync(),
-      };
-    }
-    if (calendar.getRemindersPermissionsAsync) {
-      permissions.reminders = {
-        get: () => calendar.getRemindersPermissionsAsync(),
-        request: () => calendar.requestRemindersPermissionsAsync(),
-      };
-    }
-  }
+const AV_AUDIO: ExpoSource = {
+  module: "expo-av",
+  get: ["Audio.getPermissionsAsync"],
+  request: ["Audio.requestPermissionsAsync"],
+};
 
-  const mediaLibrary = tryRequire("expo-media-library");
-  if (mediaLibrary?.getPermissionsAsync) {
-    permissions.mediaLibrary = mediaLibrary;
-  }
+const SOURCES: Record<string, readonly ExpoSource[]> = {
+  camera: [
+    {
+      module: "expo-camera",
+      get: ["Camera.getCameraPermissionsAsync"],
+      request: ["Camera.requestCameraPermissionsAsync"],
+    },
+    IMAGE_PICKER_CAMERA,
+  ],
+  microphone: [
+    {
+      module: "expo-camera",
+      get: ["Camera.getMicrophonePermissionsAsync"],
+      request: ["Camera.requestMicrophonePermissionsAsync"],
+    },
+    AUDIO_RECORDING,
+    AV_AUDIO,
+  ],
+  location: [FOREGROUND_LOCATION],
+  locationForeground: [FOREGROUND_LOCATION],
+  locationBackground: [
+    {
+      module: "expo-location",
+      get: ["getBackgroundPermissionsAsync"],
+      request: ["requestBackgroundPermissionsAsync"],
+    },
+  ],
+  notifications: [{ module: "expo-notifications", ...STANDARD_FUNCTIONS }],
+  contacts: [{ module: "expo-contacts", ...STANDARD_FUNCTIONS }],
+  calendar: [
+    {
+      module: "expo-calendar",
+      get: ["getCalendarPermissions", "getCalendarPermissionsAsync"],
+      request: ["requestCalendarPermissions", "requestCalendarPermissionsAsync"],
+    },
+  ],
+  reminders: [
+    {
+      module: "expo-calendar",
+      get: ["getRemindersPermissions", "getRemindersPermissionsAsync"],
+      request: ["requestRemindersPermissions", "requestRemindersPermissionsAsync"],
+    },
+  ],
+  mediaLibrary: [{ module: "expo-media-library", ...STANDARD_FUNCTIONS }, IMAGE_PICKER_LIBRARY],
+  imagePickerCamera: [IMAGE_PICKER_CAMERA],
+  imagePickerMediaLibrary: [IMAGE_PICKER_LIBRARY],
+  tracking: [
+    {
+      module: "expo-tracking-transparency",
+      get: ["getTrackingPermissionsAsync"],
+      request: ["requestTrackingPermissionsAsync"],
+    },
+  ],
+  brightness: [{ module: "expo-brightness", ...STANDARD_FUNCTIONS }],
+  audioRecording: [AUDIO_RECORDING],
+  audio: [AV_AUDIO],
+  screenCapture: [{ module: "expo-screen-capture", ...STANDARD_FUNCTIONS }],
+  cellular: [{ module: "expo-cellular", ...STANDARD_FUNCTIONS }],
+  pedometer: [
+    {
+      module: "expo-sensors",
+      get: ["Pedometer.getPermissionsAsync"],
+      request: ["Pedometer.requestPermissionsAsync"],
+    },
+  ],
+  accelerometer: [
+    {
+      module: "expo-sensors",
+      get: ["Accelerometer.getPermissionsAsync"],
+      request: ["Accelerometer.requestPermissionsAsync"],
+    },
+  ],
+};
 
-  const imagePicker = tryRequire("expo-image-picker");
-  if (imagePicker) {
-    if (imagePicker.getCameraPermissionsAsync) {
-      permissions.imagePickerCamera = {
-        get: () => imagePicker.getCameraPermissionsAsync(),
-        request: () => imagePicker.requestCameraPermissionsAsync(),
-      };
-    }
-    if (imagePicker.getMediaLibraryPermissionsAsync) {
-      permissions.imagePickerMediaLibrary = {
-        get: () => imagePicker.getMediaLibraryPermissionsAsync(),
-        request: () => imagePicker.requestMediaLibraryPermissionsAsync(),
-      };
-    }
-  }
-
-  const tracking = tryRequire("expo-tracking-transparency");
-  if (tracking?.getTrackingPermissionsAsync) {
-    permissions.tracking = {
-      get: () => tracking.getTrackingPermissionsAsync(),
-      request: () => tracking.requestTrackingPermissionsAsync(),
-    };
-  }
-
-  const brightness = tryRequire("expo-brightness");
-  if (brightness?.getPermissionsAsync) {
-    permissions.brightness = brightness;
-  }
-
-  const audio = tryRequire("expo-audio");
-  if (audio?.getRecordingPermissionsAsync) {
-    permissions.audioRecording = {
-      get: () => audio.getRecordingPermissionsAsync(),
-      request: () => audio.requestRecordingPermissionsAsync(),
-    };
-  }
-
-  const av = tryRequire("expo-av");
-  if (av?.Audio?.getPermissionsAsync) {
-    permissions.audio = av.Audio;
-  }
-
-  const screenCapture = tryRequire("expo-screen-capture");
-  if (screenCapture?.getPermissionsAsync) {
-    permissions.screenCapture = screenCapture;
-  }
-
-  const cellular = tryRequire("expo-cellular");
-  if (cellular?.getPermissionsAsync) {
-    permissions.cellular = cellular;
-  }
-
-  const sensors = tryRequire("expo-sensors");
-  if (sensors) {
-    if (sensors.Pedometer?.getPermissionsAsync) {
-      permissions.pedometer = sensors.Pedometer;
-    }
-    if (sensors.Accelerometer?.getPermissionsAsync) {
-      permissions.accelerometer = sensors.Accelerometer;
-    }
-  }
-
-  return permissions;
+interface ExpoPicker {
+  module: ExpoModuleName;
+  present: readonly string[];
 }
 
-let cachedDiscovery: Record<string, ExpoPermissionEntry> | null = null;
+const PHOTO_PICKER: ExpoPicker = {
+  module: "expo-media-library",
+  present: ["presentPermissionsPicker", "presentPermissionsPickerAsync"],
+};
 
-function getDiscoveredModules(): Record<string, ExpoPermissionEntry> {
-  if (!cachedDiscovery) {
-    cachedDiscovery = discoverExpoModules();
-  }
-  return cachedDiscovery;
+const PICKERS: Record<string, ExpoPicker> = {
+  mediaLibrary: PHOTO_PICKER,
+  imagePickerMediaLibrary: PHOTO_PICKER,
+  contacts: {
+    module: "expo-contacts",
+    present: ["Contact.presentAccessPicker", "presentAccessPicker", "presentAccessPickerAsync"],
+  },
+};
+
+export const Permissions = {
+  CAMERA: "camera",
+  MICROPHONE: "microphone",
+  CONTACTS: "contacts",
+  CALENDARS: "calendar",
+  LOCATION_WHEN_IN_USE: "locationForeground",
+  LOCATION_ALWAYS: "locationBackground",
+  PHOTO_LIBRARY: "mediaLibrary",
+  MOTION: "pedometer",
+  NOTIFICATIONS: "notifications",
+  IOS: {
+    APP_TRACKING_TRANSPARENCY: "tracking",
+    REMINDERS: "reminders",
+  },
+  BUNDLES: {
+    LOCATION_BACKGROUND: ["locationForeground", "locationBackground"],
+  },
+} as const;
+
+function readProperty(owner: unknown, name: string): unknown {
+  const hasProperties =
+    (typeof owner === "object" && owner !== null) || typeof owner === "function";
+  return hasProperties ? Reflect.get(owner, name) : undefined;
 }
 
-function discoverFullAccessPickers(): Record<string, () => Promise<void>> {
-  const pickers: Record<string, () => Promise<void>> = {};
-
-  const mediaLibrary = tryRequire("expo-media-library");
-  const photoPicker =
-    mediaLibrary?.presentPermissionsPicker ?? mediaLibrary?.presentPermissionsPickerAsync;
-  if (typeof photoPicker === "function") {
-    pickers.mediaLibrary = () => photoPicker();
-    pickers.imagePickerMediaLibrary = () => photoPicker();
+function findFunction<T>(module: unknown, paths: readonly string[]): (() => Promise<T>) | null {
+  for (const path of paths) {
+    let owner: unknown;
+    let value = module;
+    for (const name of path.split(".")) {
+      owner = value;
+      value = readProperty(owner, name);
+    }
+    if (typeof value === "function") {
+      const method = value;
+      return () => Reflect.apply(method, owner, []);
+    }
   }
+  return null;
+}
 
-  const contacts = tryRequire("expo-contacts");
-  const contactPicker = contacts?.presentAccessPicker ?? contacts?.presentAccessPickerAsync;
-  if (typeof contactPicker === "function") {
-    pickers.contacts = () => contactPicker();
+function warnUnavailable(permission: string): void {
+  if (process.env.NODE_ENV === "production") return;
+  const packages = SOURCES[permission]?.map((source) => source.module);
+  console.warn(
+    packages
+      ? `[react-native-permission-handler] "${permission}" is unavailable: no installed Expo module provides it. Install ${packages.join(" or ")} and rebuild the app.`
+      : `[react-native-permission-handler] "${permission}" is not a permission the Expo engine knows. Known keys: ${Object.keys(SOURCES).join(", ")}.`,
+  );
+}
+
+function discoverFunctions(permission: string): ExpoPermissionFunctions | null {
+  for (const source of SOURCES[permission] ?? []) {
+    const module = loadExpoModule(source.module);
+    const get = findFunction<ExpoPermissionResponse>(module, source.get);
+    const request = findFunction<ExpoPermissionResponse>(module, source.request);
+    if (get && request) return { get, request };
   }
+  warnUnavailable(permission);
+  return null;
+}
 
-  return pickers;
+function discoverPicker(permission: string): (() => Promise<unknown>) | null {
+  const picker = PICKERS[permission];
+  return picker ? findFunction<unknown>(loadExpoModule(picker.module), picker.present) : null;
 }
 
 /**
@@ -264,57 +288,52 @@ function discoverFullAccessPickers(): Record<string, () => Promise<void>> {
  *   createExpoEngine({ permissions: { camera: { get: ..., request: ... } } })
  */
 export function createExpoEngine(config?: ExpoEngineConfig): ExpoEngine {
-  const permissions = { ...getDiscoveredModules(), ...config?.permissions };
+  const resolved = new Map<string, ExpoPermissionFunctions | null>();
   let lastLocationAccuracy: LocationAccuracy | null = null;
 
   const locationPermissionKeys = new Set(["locationForeground", "locationBackground", "location"]);
 
   function captureLocationAccuracy(permission: string, response: ExpoPermissionResponse): void {
     if (!locationPermissionKeys.has(permission)) return;
-    const accuracy = response.ios?.accuracy;
-    if (accuracy === "full" || accuracy === "reduced") {
-      lastLocationAccuracy = accuracy;
-    }
+    const answer = readProperty(response.ios ?? response.android, "accuracy");
+    lastLocationAccuracy = LOCATION_ACCURACIES.get(answer) ?? lastLocationAccuracy;
   }
 
-  const fullAccessPickers = {
-    ...discoverFullAccessPickers(),
-    ...config?.fullAccessPickers,
-  };
+  function functionsFor(permission: string): ExpoPermissionFunctions | null {
+    const known = resolved.get(permission);
+    if (known !== undefined) return known;
+    const custom = config?.permissions?.[permission];
+    const functions = custom ? resolveEntry(custom) : discoverFunctions(permission);
+    resolved.set(permission, functions);
+    return functions;
+  }
+
+  async function run(permission: string, method: "get" | "request"): Promise<PermissionStatus> {
+    const functions = functionsFor(permission);
+    if (!functions) return "unavailable";
+    const response = await functions[method]();
+    captureLocationAccuracy(permission, response);
+    return mapExpoStatus(response);
+  }
 
   return {
-    async check(permission: string): Promise<PermissionStatus> {
-      const entry = permissions[permission];
-      if (!entry) return "unavailable";
-      const { get } = resolveEntry(entry);
-      const response = await get();
-      captureLocationAccuracy(permission, response);
-      return mapExpoStatus(response);
+    check(permission: string): Promise<PermissionStatus> {
+      return run(permission, "get");
     },
 
-    async request(permission: string): Promise<PermissionStatus> {
-      const entry = permissions[permission];
-      if (!entry) return "unavailable";
-      const { request } = resolveEntry(entry);
-      const response = await request();
-      captureLocationAccuracy(permission, response);
-      return mapExpoStatus(response);
+    request(permission: string): Promise<PermissionStatus> {
+      return run(permission, "request");
     },
 
     async requestFullAccess(permission: string): Promise<PermissionStatus> {
-      const picker = fullAccessPickers[permission];
+      const picker = config?.fullAccessPickers?.[permission] ?? discoverPicker(permission);
       if (!picker) {
         throw new Error(
-          `[react-native-permission-handler] requestFullAccess is not available for "${permission}" on the Expo engine. Install expo-media-library (photos, iOS 14+) or expo-contacts (contacts, iOS 18+), or pass a picker via config.fullAccessPickers.`,
+          `[react-native-permission-handler] requestFullAccess is not available for "${permission}" on the Expo engine. Install expo-media-library (photos) or expo-contacts (contacts, iOS 18+), or pass a picker via config.fullAccessPickers.`,
         );
       }
       await picker();
-      const entry = permissions[permission];
-      if (!entry) return "unavailable";
-      const { get } = resolveEntry(entry);
-      const response = await get();
-      captureLocationAccuracy(permission, response);
-      return mapExpoStatus(response);
+      return run(permission, "get");
     },
 
     getLastLocationAccuracy(): LocationAccuracy | null {
@@ -325,18 +344,7 @@ export function createExpoEngine(config?: ExpoEngineConfig): ExpoEngine {
       return lastLocationAccuracy ? { locationAccuracy: lastLocationAccuracy } : {};
     },
 
-    async openSettings(permission?: string): Promise<void> {
-      if (Platform.OS === "ios" && permission) {
-        const url = iosSettingsUrl(permission);
-        if (url) {
-          try {
-            await Linking.openURL(url);
-            return;
-          } catch {
-            // Fall through to generic Settings.
-          }
-        }
-      }
+    async openSettings(_permission?: string): Promise<void> {
       await Linking.openSettings();
     },
   };

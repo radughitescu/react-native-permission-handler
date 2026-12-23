@@ -11,12 +11,21 @@ export interface NormalizationContext {
    * for permissions that lie about blocked state (e.g., Android 13+ notifications).
    */
   lastRequestStatus: PermissionStatus | null;
+  answeredWithoutDialog: boolean;
 }
 
 export interface NormalizationInput {
   permission: string;
   status: PermissionStatus;
   context: NormalizationContext;
+}
+
+function isNotifications(permission: string): boolean {
+  return permission === "notifications" || permission === "android.permission.POST_NOTIFICATIONS";
+}
+
+function canShowDialog(permission: string, context: NormalizationContext): boolean {
+  return permission !== "notifications" || context.apiLevel >= 33;
 }
 
 /**
@@ -27,7 +36,9 @@ export function normalizeAndroidStatus(input: NormalizationInput): PermissionSta
   if (input.context.platform !== "android") return input.status;
   let status = input.status;
   status = normalizePostNotificationsPreApi33(input.permission, status, input.context);
-  status = normalizeDialogDismissAsDenied(status, input.context);
+  if (canShowDialog(input.permission, input.context)) {
+    status = normalizeDialogDismissAsDenied(status, input.context);
+  }
   status = normalizeNotificationsCheckFromRequestCache(
     input.permission,
     status,
@@ -40,35 +51,25 @@ export function normalizeAndroidStatus(input: NormalizationInput): PermissionSta
  * On Android 13+, checkNotifications() returns `denied` even after the user
  * explicitly blocked the permission via request(). If we have a cached
  * request() result saying the permission was blocked, prefer that.
- *
- * Only runs for POST_NOTIFICATIONS and only rewrites denied → blocked when
- * the last request returned blocked. Does not affect genuine fresh denials.
  */
 export function normalizeNotificationsCheckFromRequestCache(
   permission: string,
   status: PermissionStatus,
   lastRequestStatus: PermissionStatus | null,
 ): PermissionStatus {
-  if (permission !== "android.permission.POST_NOTIFICATIONS") return status;
+  if (!isNotifications(permission)) return status;
   if (status !== "denied") return status;
   if (lastRequestStatus === "blocked") return "blocked";
   return status;
 }
 
-/**
- * On Android API < 33, POST_NOTIFICATIONS does not exist as a runtime
- * permission. RNP returns `denied` — rewrite to `granted`.
- */
 export function normalizePostNotificationsPreApi33(
   permission: string,
   status: PermissionStatus,
   context: NormalizationContext,
 ): PermissionStatus {
   if (context.apiLevel >= 33) return status;
-  if (permission === "android.permission.POST_NOTIFICATIONS" && status === "denied") {
-    return "granted";
-  }
-  return status;
+  return permission === "android.permission.POST_NOTIFICATIONS" ? "granted" : status;
 }
 
 /**
@@ -80,7 +81,7 @@ export function normalizeDialogDismissAsDenied(
   status: PermissionStatus,
   context: NormalizationContext,
 ): PermissionStatus {
-  if (status !== "blocked") return status;
+  if (status !== "blocked" || context.answeredWithoutDialog) return status;
   if (context.requestCount < 2) return "denied";
   return status;
 }

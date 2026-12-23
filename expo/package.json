@@ -1,0 +1,4 @@
+{
+  "main": "../dist/engines/expo.js",
+  "types": "../dist/engines/expo.d.ts"
+}

@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { type ReactTestRenderer, act, create } from "react-test-renderer";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   PermissionEngine,
   PermissionHandlerConfig,
@@ -19,9 +19,8 @@ vi.mock("react-native", () => ({
   },
 }));
 
-// Mock the RNP fallback so hooks don't try to require react-native-permissions
-vi.mock("../engines/rnp-fallback", () => ({
-  getRNPFallbackEngine: vi.fn(() => {
+vi.mock("../engines/auto", () => ({
+  getAutoEngine: vi.fn(() => {
     throw new Error("No engine configured");
   }),
 }));
@@ -37,6 +36,12 @@ function createMockEngine(overrides?: Partial<PermissionEngine>): PermissionEngi
   };
 }
 
+const mounted: ReactTestRenderer[] = [];
+
+afterEach(() => {
+  for (const renderer of mounted.splice(0)) act(() => renderer.unmount());
+});
+
 // Minimal renderHook using react-test-renderer
 function renderHook(hookFn: () => PermissionHandlerResult) {
   const results: { current: PermissionHandlerResult } = {} as {
@@ -49,6 +54,7 @@ function renderHook(hookFn: () => PermissionHandlerResult) {
   let renderer: ReactTestRenderer;
   act(() => {
     renderer = create(createElement(TestComponent));
+    mounted.push(renderer);
   });
   return {
     result: results,
@@ -182,7 +188,7 @@ describe("usePermissionHandler", () => {
       result.current.request();
     });
 
-    expect(result.current.state).toBe("blockedPrompt");
+    expect(result.current.isBlocked).toBe(true);
     expect(onBlock).toHaveBeenCalled();
   });
 
@@ -661,8 +667,8 @@ describe("Android 16 hang recovery (integration)", () => {
         Version: 36,
       },
     }));
-    vi.doMock("../engines/rnp-fallback", () => ({
-      getRNPFallbackEngine: vi.fn(() => {
+    vi.doMock("../engines/auto", () => ({
+      getAutoEngine: vi.fn(() => {
         throw new Error("No engine configured");
       }),
     }));

@@ -3,17 +3,19 @@ import type { ReactNode } from "react";
 import { usePermissionHandler } from "../hooks/use-permission-handler";
 import type {
   BlockedPromptConfig,
-  PermissionCallbacks,
-  PermissionEngine,
+  PermissionHandlerConfig,
   PermissionHandlerResult,
   PrePromptConfig,
 } from "../types";
 import { DefaultBlockedPrompt } from "./default-blocked-prompt";
 import { DefaultPrePrompt } from "./default-pre-prompt";
 
-export interface PermissionGateProps extends PermissionCallbacks {
-  permission: string;
-  engine?: PermissionEngine;
+type HandlerOptions = Omit<
+  PermissionHandlerConfig,
+  "autoCheck" | "prePrompt" | "blockedPrompt" | "renderPrePrompt" | "renderBlockedPrompt"
+>;
+
+export interface PermissionGateProps extends HandlerOptions {
   prePrompt: PrePromptConfig;
   blockedPrompt: BlockedPromptConfig;
   children: ReactNode;
@@ -40,8 +42,6 @@ export interface PermissionGateProps extends PermissionCallbacks {
 }
 
 export function PermissionGate({
-  permission,
-  engine,
   prePrompt,
   blockedPrompt,
   children,
@@ -50,21 +50,9 @@ export function PermissionGate({
   renderBlockedPrompt,
   renderDenied,
   renderLimited,
-  onGrant,
-  onDeny,
-  onBlock,
-  onSettingsReturn,
+  ...options
 }: PermissionGateProps) {
-  const handler = usePermissionHandler({
-    permission,
-    engine,
-    prePrompt,
-    blockedPrompt,
-    onGrant,
-    onDeny,
-    onBlock,
-    onSettingsReturn,
-  });
+  const handler = usePermissionHandler({ ...options, prePrompt, blockedPrompt });
 
   if (handler.state === "limited" && renderLimited) {
     return <>{renderLimited(handler)}</>;
@@ -78,11 +66,8 @@ export function PermissionGate({
     return <>{fallback}</>;
   }
 
-  if (handler.isDenied) {
-    if (renderDenied) {
-      return <>{renderDenied({ check: handler.check })}</>;
-    }
-    return <>{fallback}</>;
+  if (handler.isDenied || handler.state === "blocked") {
+    return <>{renderDenied ? renderDenied({ check: handler.check }) : fallback}</>;
   }
 
   if (handler.state === "prePrompt" && prePrompt) {
@@ -100,10 +85,7 @@ export function PermissionGate({
     return (
       <DefaultPrePrompt
         visible
-        title={prePrompt.title}
-        message={prePrompt.message}
-        confirmLabel={prePrompt.confirmLabel}
-        cancelLabel={prePrompt.cancelLabel}
+        {...prePrompt}
         onConfirm={handler.request}
         onCancel={handler.dismiss}
       />
@@ -125,10 +107,7 @@ export function PermissionGate({
     return (
       <DefaultBlockedPrompt
         visible
-        title={blockedPrompt.title}
-        message={blockedPrompt.message}
-        settingsLabel={blockedPrompt.settingsLabel}
-        dismissLabel={blockedPrompt.dismissLabel}
+        {...blockedPrompt}
         onOpenSettings={handler.openSettings}
         onDismiss={handler.dismissBlocked}
       />

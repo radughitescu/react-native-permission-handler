@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import type { PrePromptConfig } from "../types";
 
 export interface DefaultPrePromptProps extends PrePromptConfig {
@@ -14,11 +14,17 @@ export function DefaultPrePrompt({
   message,
   confirmLabel = "Continue",
   cancelLabel = "Not Now",
+  cancelable = Platform.OS !== "ios",
   onConfirm,
   onCancel,
 }: DefaultPrePromptProps) {
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={cancelable ? onCancel : undefined}
+    >
       <View style={styles.overlay}>
         <View style={styles.modal}>
           <Text style={styles.title}>{title}</Text>
@@ -30,9 +36,11 @@ export function DefaultPrePrompt({
           >
             <Text style={styles.confirmText}>{confirmLabel}</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={onCancel} accessibilityRole="button">
-            <Text style={styles.cancelText}>{cancelLabel}</Text>
-          </TouchableOpacity>
+          {cancelable && (
+            <TouchableOpacity onPress={onCancel} accessibilityRole="button">
+              <Text style={styles.cancelText}>{cancelLabel}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </Modal>
@@ -73,7 +81,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     width: "100%",
     alignItems: "center",
-    marginBottom: 12,
   },
   confirmText: {
     color: "white",
@@ -83,5 +90,6 @@ const styles = StyleSheet.create({
   cancelText: {
     color: "#007AFF",
     fontSize: 15,
+    marginTop: 12,
   },
 });

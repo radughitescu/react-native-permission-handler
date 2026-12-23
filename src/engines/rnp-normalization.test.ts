@@ -12,6 +12,7 @@ const androidCtx = (overrides: Partial<NormalizationContext> = {}): Normalizatio
   apiLevel: 34,
   requestCount: 0,
   lastRequestStatus: null,
+  answeredWithoutDialog: false,
   ...overrides,
 });
 
@@ -86,15 +87,18 @@ describe("normalizePostNotificationsPreApi33", () => {
     ).toBe("granted");
   });
 
-  it("leaves POST_NOTIFICATIONS blocked unchanged on apiLevel=30 (only denied is rewritten)", () => {
-    expect(
-      normalizePostNotificationsPreApi33(
-        "android.permission.POST_NOTIFICATIONS",
-        "blocked",
-        androidCtx({ apiLevel: 30 }),
-      ),
-    ).toBe("blocked");
-  });
+  it.each(["unavailable", "blocked"] as const)(
+    "rewrites POST_NOTIFICATIONS %s on apiLevel=30 → granted",
+    (status) => {
+      expect(
+        normalizePostNotificationsPreApi33(
+          "android.permission.POST_NOTIFICATIONS",
+          status,
+          androidCtx({ apiLevel: 30 }),
+        ),
+      ).toBe("granted");
+    },
+  );
 });
 
 describe("normalizeDialogDismissAsDenied", () => {

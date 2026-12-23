@@ -10,23 +10,30 @@ export class PermissionTimeoutError extends Error {
   }
 }
 
+export type StartCountdown = (ms: number, onElapsed: () => void) => () => void;
+
+const startClock: StartCountdown = (ms, onElapsed) => {
+  const timer = setTimeout(onElapsed, ms);
+  return () => clearTimeout(timer);
+};
+
 export function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
   permission: string,
+  startCountdown: StartCountdown = startClock,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new PermissionTimeoutError(permission, timeoutMs)),
-      timeoutMs,
+    const cancel = startCountdown(timeoutMs, () =>
+      reject(new PermissionTimeoutError(permission, timeoutMs)),
     );
     promise.then(
       (val) => {
-        clearTimeout(timer);
+        cancel();
         resolve(val);
       },
       (err) => {
-        clearTimeout(timer);
+        cancel();
         reject(err);
       },
     );

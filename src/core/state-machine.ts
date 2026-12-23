@@ -1,10 +1,45 @@
-import type { PermissionFlowEvent, PermissionFlowState } from "../types";
+import type { PermissionFlowEvent, PermissionFlowState, PermissionStatus } from "../types";
+
+const REQUESTABLE_STATES: ReadonlySet<PermissionFlowState> = new Set<PermissionFlowState>([
+  "idle",
+  "checking",
+  "prePrompt",
+  "denied",
+  "blocked",
+  "blockedPrompt",
+  "openingSettings",
+  "recheckingAfterSettings",
+]);
+
+function sync(state: PermissionFlowState, status: PermissionStatus): PermissionFlowState {
+  if (state === "requesting") return state;
+
+  switch (status) {
+    case "granted":
+    case "limited":
+    case "unavailable":
+      return status;
+    case "denied":
+      return hasSettledWithoutPrompt(state) ? "prePrompt" : state;
+    case "blocked":
+      if (hasSettledWithoutPrompt(state)) return "blockedPrompt";
+      return state === "prePrompt" ? "blocked" : state;
+    default:
+      return state;
+  }
+}
+
+function hasSettledWithoutPrompt(state: PermissionFlowState): boolean {
+  return state === "granted" || state === "limited" || state === "unavailable";
+}
 
 export function transition(
   state: PermissionFlowState,
   event: PermissionFlowEvent,
 ): PermissionFlowState {
   if (event.type === "RESET") return "idle";
+  if (event.type === "REQUEST") return REQUESTABLE_STATES.has(state) ? "requesting" : state;
+  if (event.type === "SYNC") return sync(state, event.status);
 
   switch (state) {
     case "idle":
@@ -33,9 +68,6 @@ export function transition(
     case "prePrompt":
       if (event.type === "PRE_PROMPT_CONFIRM") return "requesting";
       if (event.type === "PRE_PROMPT_DISMISS") return "denied";
-      // CHECK from prePrompt refreshes from reality (e.g. recheckOnForeground
-      // fires while a pre-prompt is visible after the user manually toggled
-      // the permission in Settings).
       if (event.type === "CHECK") return "checking";
       return state;
 
@@ -49,7 +81,7 @@ export function transition(
           case "denied":
             return "denied";
           case "blocked":
-            return "blockedPrompt";
+            return event.justDenied ? "blocked" : "blockedPrompt";
           case "unavailable":
             return "unavailable";
           default:
@@ -61,8 +93,6 @@ export function transition(
     case "blockedPrompt":
       if (event.type === "OPEN_SETTINGS") return "openingSettings";
       if (event.type === "BLOCKED_PROMPT_DISMISS") return "denied";
-      // CHECK from blockedPrompt refreshes from reality (e.g. recheckOnForeground
-      // or an external refresh while the blocked recovery UI is visible).
       if (event.type === "CHECK") return "checking";
       return state;
 
@@ -92,14 +122,9 @@ export function transition(
     case "granted":
     case "limited":
     case "denied":
+    case "blocked":
     case "unavailable":
       if (event.type === "CHECK") return "checking";
-      // REFRESH bypasses check() and forces a fresh request. Used for
-      // corrupted-grant recovery (e.g. iOS 18 functional camera loss).
-      if (event.type === "REFRESH") return "requesting";
-      return state;
-
-    case "blocked":
       if (event.type === "REFRESH") return "requesting";
       return state;
 

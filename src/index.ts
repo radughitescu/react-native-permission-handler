@@ -1,5 +1,7 @@
 export type {
   BlockedPromptConfig,
+  HookBlockedPromptRenderProps,
+  HookPrePromptRenderProps,
   MultiPermissionEntry,
   MultiPermissionHandler,
   MultiplePermissionsConfig,
@@ -10,6 +12,7 @@ export type {
   PermissionFlowState,
   PermissionHandlerConfig,
   PermissionHandlerResult,
+  PermissionMetadata,
   PermissionStatus,
   PrePromptConfig,
 } from "./types";

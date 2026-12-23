@@ -3,22 +3,11 @@ export type PermissionStatus = "granted" | "denied" | "blocked" | "limited" | "u
 /**
  * Engine-specific metadata captured alongside the `PermissionStatus`.
  *
- * Fields are optional and engine-dependent — not every engine populates
- * every field. For example, the Expo engine fills `locationAccuracy` on
- * iOS 14+ after a location permission call; the RNP engine currently
- * populates nothing.
- *
  * The shape is intentionally tight: a new field is only added when there
  * is a concrete engine + use case that needs it. Do not treat this as an
  * open-ended bag of strings.
  */
 export interface PermissionMetadata {
-  /**
-   * iOS 14+ Core Location accuracy authorization level captured from the
-   * most recent `check` or `request` on a location permission. Only the
-   * Expo engine populates this (Expo SDK 55+ surfaces the field in its
-   * location permission response).
-   */
   locationAccuracy?: "full" | "reduced";
 }
 
@@ -29,14 +18,6 @@ export interface PermissionMetadata {
 export interface PermissionEngine {
   check(permission: string): Promise<PermissionStatus>;
   request(permission: string): Promise<PermissionStatus>;
-  /**
-   * Open the app's Settings screen. When a permission identifier is passed,
-   * engines may attempt to deep-link into the corresponding Settings sub-page
-   * (iOS only — via the unofficial `App-Prefs:` URL scheme, with fallback to
-   * generic Settings if the deep-link fails). Android's RNP `openSettings`
-   * already lands on the app-specific permissions page, so the parameter is
-   * ignored there.
-   */
   openSettings(permission?: string): Promise<void>;
   requestFullAccess?(permission: string): Promise<PermissionStatus>;
   /**
@@ -73,12 +54,14 @@ export type PermissionFlowEvent =
   | { type: "CHECK_RESULT"; status: PermissionStatus }
   | { type: "PRE_PROMPT_CONFIRM" }
   | { type: "PRE_PROMPT_DISMISS" }
-  | { type: "REQUEST_RESULT"; status: PermissionStatus }
+  | { type: "REQUEST" }
+  | { type: "REQUEST_RESULT"; status: PermissionStatus; justDenied?: boolean }
   | { type: "BLOCKED_PROMPT_DISMISS" }
   | { type: "RESET" }
   | { type: "OPEN_SETTINGS" }
   | { type: "SETTINGS_RETURN" }
   | { type: "RECHECK_RESULT"; status: PermissionStatus }
+  | { type: "SYNC"; status: PermissionStatus }
   | { type: "REFRESH" };
 
 /**
@@ -89,6 +72,7 @@ export interface PrePromptConfig {
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  cancelable?: boolean;
 }
 
 /**
@@ -188,19 +172,14 @@ export interface PermissionHandlerResult {
   isBlocked: boolean;
   isChecking: boolean;
   isUnavailable: boolean;
-  request: () => void;
-  check: () => void;
+  request: () => Promise<PermissionStatus>;
+  check: () => Promise<PermissionStatus>;
   dismiss: () => void;
   dismissBlocked: () => void;
   openSettings: () => void;
   reset: () => void;
   requestFullAccess: () => Promise<PermissionStatus>;
   /**
-   * Force a fresh permission request, bypassing `check()`. Use this when the
-   * native status reports `granted` but the permission is functionally broken
-   * (e.g. iOS 18 camera/photo corrupted-grant bug after a system update) and
-   * you need to trigger native re-consent explicitly.
-   *
    * Unlike `check()`, `refresh()` goes straight to `engine.request()` so the
    * native layer re-evaluates. From terminal states (`granted`, `limited`,
    * `denied`, `blocked`, `unavailable`) the hook transitions to `requesting`.
@@ -270,7 +249,7 @@ export interface MultiplePermissionsConfig {
  */
 export interface MultiPermissionHandler {
   state: PermissionFlowState;
-  request: () => void;
+  request: () => Promise<PermissionStatus>;
   dismiss: () => void;
   dismissBlocked: () => void;
   openSettings: () => void;
