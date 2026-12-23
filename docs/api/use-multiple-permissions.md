@@ -116,6 +116,9 @@ a new run.
 "Parallel" does not mean that dialogs overlap. iOS and Android show one system dialog at a time,
 and so does this library.
 
+Entries with the same `permission` share one answer. When the user refuses in the dialog, the run
+does not ask for the others.
+
 ## `MultiplePermissionsConfig`
 
 | Field | Type | Description |
@@ -152,10 +155,10 @@ a warning. Set an `id` when two features map to the same native permission.
 | `statuses` | `Record<string, PermissionFlowState>` | The [flow state](./types.md#permissionflowstate) of each entry, by key. |
 | `allGranted` | `boolean` | `true` when every entry is `granted` or `limited`. `false` for an empty list. |
 | `activePermission` | `string \| null` | The key of the entry whose turn it is. |
-| `blockedPermissions` | `string[]` | The keys of the entries that only Settings can change. |
+| `blockedPermissions` | `string[]` | The keys of the entries in the states `blocked`, `blockedPrompt`, and `openingSettings`. An entry leaves the list when its blocked prompt is dismissed. |
 | `handlers` | `Record<string, MultiPermissionHandler>` | The state and the actions of each entry: `request`, `dismiss`, `openSettings`, `dismissBlocked`. They work as in [`usePermissionHandler`](./use-permission-handler.md#actions). |
-| `request()` | `() => void` | Starts a run. Does nothing while one is active. |
-| `resume()` | `() => void` | Continues a stopped `"sequential"` run. |
+| `request()` | `() => void` | Starts a run. Does nothing while one is active, unless the active request [gets no answer](./use-permission-handler.md#when-the-system-does-not-answer). |
+| `resume()` | `() => void` | Continues a `"sequential"` run that has stopped, or whose active request gets no answer. |
 | `reset()` | `() => void` | Stops the run, and returns every entry to `idle`. |
 
 ## See also

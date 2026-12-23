@@ -62,6 +62,10 @@ In other cases the system ends the app: Android does so when the user takes a pe
 iOS when the user changes camera access. The app then starts again, and the check on mount finds the
 new status.
 
+One component with the option is enough for each permission. The others
+[follow it](../api/use-permission-handler.md#several-components-one-permission), and only this one
+opens a prompt when access is gone.
+
 You don't need the option for `openSettings()`. The hook always checks when the user returns from
 there, and calls `onSettingsReturn`.
 

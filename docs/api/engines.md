@@ -253,6 +253,8 @@ export const bluetoothEngine: PermissionEngine = {
 
 - `check()` must not open a dialog.
 - Return `denied` while the dialog can still be shown, and `blocked` when only Settings can help.
+- When a request ends without access after more than a second, the hooks also call `check()`.
+  Access that it finds counts more than the answer.
 - When a call rejects, development builds log the error. A failed check returns the flow to
   `idle`, and a failed request ends in `denied`. A check without an answer
   [fails after five seconds](./use-permission-handler.md#when-the-system-does-not-answer).

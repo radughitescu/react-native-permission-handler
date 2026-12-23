@@ -75,7 +75,7 @@ transition("blockedPrompt", { type: "OPEN_SETTINGS" }); // "openingSettings"
 | `SETTINGS_RETURN` | The user returned from Settings. |
 | `RECHECK_RESULT` with `status` | The status was read after the return. |
 | `BLOCKED_PROMPT_DISMISS` | The blocked prompt was dismissed. |
-| `SYNC` with `status` | The status is known from elsewhere, such as another component. While the dialog is open, only access changes the state. |
+| `SYNC` with `status` and optional `justDenied` | The status is known from elsewhere, such as another component. No prompt opens. `justDenied: true` reports a refusal: it also closes an open prompt, and replaces `denied` or `blocked`. While the dialog is open, only access changes the state. |
 | `REFRESH` | Ask again from a state that has an answer. |
 | `RESET` | Return to `idle`, from any state. |
 

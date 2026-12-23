@@ -61,9 +61,9 @@ export function QRScannerScreen() {
 | `permission` | `string` | The name that your [engine](./engines.md) uses: `"camera"` for Expo modules, `Permissions.CAMERA` from `/rnp` for `react-native-permissions`. A new value starts a new flow. |
 | `engine` | `PermissionEngine` | The engine for this hook. Create it once, outside of the component. Default: see [which engine is used](./engines.md#which-engine-is-used). |
 | `autoCheck` | `boolean` | Default `true`: checks when the component mounts. With `false`, the hook waits for your first `check()` or `request()`. Its state can still follow [another component](#several-components-one-permission) before that. |
-| `recheckOnForeground` | `boolean` | Default `false`. With `true`, the hook checks again each time the app returns to the foreground. See the [recipe](../recipes/recheck-on-foreground.md). |
+| `recheckOnForeground` | `boolean` | Default `false`. With `true`, the hook checks again each time the app returns to the foreground, unless a request is waiting for its answer. See the [recipe](../recipes/recheck-on-foreground.md). |
 | `skipPrePrompt` | `boolean \| "android"` | Default `false`. When `check()` finds that the dialog can be shown, it opens the dialog at once instead of moving to `prePrompt`. `"android"` does so on Android only. |
-| `requestTimeout` | `number` | Milliseconds after which a request without an answer ends. It counts as blocked, unless a check finds access. Only time in the foreground counts, so an open dialog never times out. Default: 5000 on Android 16 and later, otherwise none. `0` turns it off. |
+| `requestTimeout` | `number` | Milliseconds after which a request [without an answer](#when-the-system-does-not-answer) ends. Default: 5000 on Android 16 and later, otherwise none. `0` turns it off. |
 | `onTimeout` | `() => void` | Runs when `requestTimeout` has ended a request without access. The state is then `blockedPrompt`. |
 | `renderPrePrompt` | `({ config, onConfirm, onCancel }) => ReactNode` | Fills [`ui`](#rendering-through-ui) while the state is `prePrompt`. Needs `prePrompt`. |
 | `renderBlockedPrompt` | `({ config, onOpenSettings, onDismiss }) => ReactNode` | Fills `ui` while the state is `blockedPrompt`. Needs `blockedPrompt`. |
@@ -82,7 +82,7 @@ export function QRScannerScreen() {
 | Field | Type | Description |
 |-------|------|-------------|
 | `state` | `PermissionFlowState` | The state of the flow. See the [list of states](./types.md#permissionflowstate). |
-| `nativeStatus` | `PermissionStatus \| null` | The last status that the engine reported. |
+| `nativeStatus` | `PermissionStatus \| null` | The last known status. `null` at first, and after `reset()`. On Android, a check that says `blocked` counts as `denied` until it is clear that [no dialog appears](#after-a-refusal). |
 | `isGranted` | `boolean` | `true` for `granted` and `limited`. |
 | `isLimited` | `boolean` | `true` for `limited` only: the user shared a part of the photos or contacts. |
 | `isDenied` | `boolean` | `true` for `denied`: a prompt was dismissed, or the dialog was refused and can be shown again. |
@@ -119,6 +119,9 @@ platform:
   the next `request()` opens the dialog again.
 - **Android, second refusal:** the state is `blocked`. The next `request()` moves to
   `blockedPrompt`.
+- **Android, dialog closed without an answer:** the state is `blocked` as well, because Android
+  reports both the same way. The next `request()` opens the dialog again. The state becomes
+  `blockedPrompt` when the user closes that one, too.
 
 When a request ends in `blocked` without a dialog, the state is `blockedPrompt` right away, so the
 tap of the user leads somewhere. Android does not say whether a dialog appeared, so an answer
@@ -143,8 +146,9 @@ for good can therefore see the pre-prompt first, and the blocked prompt after "C
 | `onBlock` | A request ended in `blocked`. After a timeout, `onTimeout` runs instead. |
 | `onSettingsReturn` | The user returned from the Settings page that `openSettings()` opened, and the status was read again. The argument is `true` with full or limited access. |
 
-A `request()` inside `onDeny`, `onBlock`, or `onTimeout` returns the answer that has just arrived. It
-opens no second dialog, so ask again from a tap.
+Ask again from a tap, not from a callback. After a request, a `request()` inside `onDeny`, `onBlock`,
+or `onTimeout` only returns the answer that has just arrived. After a dismissed prompt, a `request()`
+inside `onDeny` opens the dialog although the user has just said no.
 
 An error thrown in a callback does not stop the flow. It becomes an unhandled promise rejection.
 
@@ -154,13 +158,17 @@ starts from the beginning and finds the new status, but `onSettingsReturn` does 
 ## When the system does not answer
 
 - **A check** fails after five seconds. The state returns to `idle`, or stays when it was `granted`
-  or `limited`.
-- **A request on Android whose dialog has closed** ends after five seconds, with the status that a
-  check finds.
-- **Any other request** stays open until `requestTimeout`. After five seconds, a new `request()` asks
-  the system again instead of waiting for the old answer.
+  or `limited`. After a return from Settings, it is the same as before the visit.
+- **A request on Android whose dialog has closed** ends after five seconds. The status that a check
+  then finds counts as the answer.
+- **Any other request** stays open until `requestTimeout`. It then ends with access if a check finds
+  it. Otherwise `request()` resolves with `blocked`. The state becomes `blockedPrompt`, and
+  `onTimeout` runs, unless a `check()` has changed the state in the meantime.
 
-Only time in the foreground counts.
+After five seconds without an answer, a new `request()` asks the system again. The old call then gets
+the new answer, too.
+
+Only time in the foreground counts, so an open dialog does not time out.
 
 ## Asking without a pre-prompt
 
@@ -206,10 +214,21 @@ return (
 
 ## Several components, one permission
 
-Hooks that use the same engine and the same permission share what they learn: a grant in one
-component updates the others. Only one system dialog is open at a time. Requests for other
-permissions wait for their turn. A waiting request is dropped when its component unmounts or calls
-`reset()`.
+Hooks that use the same engine and the same permission share what they learn:
+
+- **Access** that one component gets counts in the others as well.
+- **A refusal** closes the prompts of the others and takes them to the same state, `denied` or
+  `blocked`.
+- **Access that is gone** takes the others from `granted` or `limited` to `denied` or `blocked`.
+
+A refusal leaves a component in `idle` as it is. A prompt opens only in the component that checked
+or asked.
+
+Only one system dialog is open at a time. Components that ask for the same permission at the same
+time share the dialog, its answer, and the `requestTimeout` of the one that asked first. Requests for
+other permissions wait for their turn. A waiting request is dropped when its component unmounts or
+calls `reset()`. The picker of `requestFullAccess()` does not take a turn, so call `request()` after
+it has closed.
 
 ## See also
 

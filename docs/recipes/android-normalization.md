@@ -65,13 +65,16 @@ setDefaultEngine(createRNPEngine({ normalizePhotoLibrary: true }));
 
 Some versions of React Native can lose the answer to a request on Android 16
 ([react-native#53887](https://github.com/react/react-native/issues/53887), fixed in 0.80.3, 0.81.5,
-and 0.83.0). On Android 16 and later, a request therefore ends after five seconds without an answer.
-The time during which a dialog is open does not count. If a check then finds no access, the state
-becomes `blockedPrompt`, and `onTimeout` runs.
+and 0.83.0). The hooks end such a request after five seconds, not counting the time during which a
+dialog is open:
 
-This works without `normalizeAndroid` and with every engine. Change the time with
-[`requestTimeout`](../api/use-permission-handler.md#permissionhandlerconfig), or turn it off with
-`requestTimeout: 0`.
+- **When a dialog was open,** the status that a check finds counts as the answer.
+- **When no dialog opened** and a check finds no access, the state becomes `blockedPrompt`, and
+  `onTimeout` runs.
+
+This works without `normalizeAndroid` and with every engine. The second rule applies on Android 16
+and later. [`requestTimeout`](../api/use-permission-handler.md#permissionhandlerconfig) changes its
+time, and `requestTimeout: 0` turns it off. A value below 5000 shortens the first rule as well.
 
 ## See also
 
