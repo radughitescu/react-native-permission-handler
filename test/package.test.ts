@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -32,12 +32,13 @@ describe("the published package", () => {
   });
 
   it("declares every module that it looks for", () => {
-    const source = ["src/engines/expo-modules.ts", "src/engines/rnp-module.ts"]
-      .map((path) => readFileSync(path, "utf8"))
-      .join("\n");
-    const loaded = [...source.matchAll(/require\("([^"]+)"\)/g)].map((match) => match[1]);
+    const names = readdirSync("src/engines/optional").map((file) => file.replace(".ts", ""));
+    for (const name of names) {
+      const source = readFileSync(`src/engines/optional/${name}.ts`, "utf8");
+      expect(source).toContain(`require("${name}")`);
+    }
 
-    expect(loaded.length).toBeGreaterThan(10);
-    expect(Object.keys(manifest.peerDependencies)).toEqual(expect.arrayContaining(loaded));
+    expect(names.length).toBeGreaterThan(10);
+    expect(Object.keys(manifest.peerDependencies)).toEqual(expect.arrayContaining(names));
   });
 });
