@@ -8,13 +8,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.example.permissionhandler",
-      "infoPlist": {
-        "NSCameraUsageDescription": "This app needs camera access to demonstrate the permission flow.",
-        "NSMicrophoneUsageDescription": "This app needs microphone access to demonstrate the permission flow.",
-        "NSLocationWhenInUseUsageDescription": "This app needs location access to demonstrate the permission flow.",
-        "NSContactsUsageDescription": "This app needs contacts access to demonstrate the permission flow."
-      }
+      "bundleIdentifier": "com.example.permissionhandler"
     },
     "android": {
       "adaptiveIcon": {
@@ -23,31 +17,12 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "permissions": [
-        "CAMERA",
-        "RECORD_AUDIO",
-        "ACCESS_FINE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION",
-        "READ_CONTACTS"
-      ],
       "package": "com.example.permissionhandler"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      [
-        "react-native-permissions",
-        {
-          "iosPermissions": [
-            "Camera",
-            "Microphone",
-            "LocationWhenInUse",
-            "Notifications",
-            "Contacts"
-          ]
-        }
-      ],
       "expo-status-bar",
       [
         "expo-splash-screen",
@@ -55,6 +30,33 @@
           "image": "./assets/splash-icon.png",
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "The app uses the camera to read QR codes."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "The microphone records the voice notes that you send."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Your contacts help you find friends to invite."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Your location draws the route of your run.",
+          "locationAlwaysAndWhenInUsePermission": "Your location records your run when the screen is off.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true
         }
       ]
     ]

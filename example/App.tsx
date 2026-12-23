@@ -15,8 +15,7 @@ type Demo =
   | "gate"
   | "multi"
   | "foreground"
-  | "location-bundle"
-  | "refresh"
+  | "location"
   | "hook-ui"
   | "contacts"
   | null;
@@ -25,8 +24,7 @@ const HookDemo = React.lazy(() => import("./demos/HookDemo"));
 const GateDemo = React.lazy(() => import("./demos/GateDemo"));
 const MultiDemo = React.lazy(() => import("./demos/MultiDemo"));
 const ForegroundRecheckDemo = React.lazy(() => import("./demos/ForegroundRecheckDemo"));
-const LocationBundleDemo = React.lazy(() => import("./demos/LocationBundleDemo"));
-const RefreshDemo = React.lazy(() => import("./demos/RefreshDemo"));
+const LocationDemo = React.lazy(() => import("./demos/LocationDemo"));
 const HookUIDemo = React.lazy(() => import("./demos/HookUIDemo"));
 const ContactsDemo = React.lazy(() => import("./demos/ContactsDemo"));
 
@@ -45,48 +43,37 @@ export default function App() {
           <View style={styles.menu}>
             <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("hook")}>
               <Text style={styles.menuBtnTitle}>usePermissionHandler</Text>
-              <Text style={styles.menuBtnDesc}>Hook with full control over UI</Text>
+              <Text style={styles.menuBtnDesc}>Ask when the user taps a button</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("gate")}>
               <Text style={styles.menuBtnTitle}>{"<PermissionGate>"}</Text>
-              <Text style={styles.menuBtnDesc}>Declarative component wrapper</Text>
+              <Text style={styles.menuBtnDesc}>Show a screen only with access</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("multi")}>
               <Text style={styles.menuBtnTitle}>useMultiplePermissions</Text>
-              <Text style={styles.menuBtnDesc}>Camera + Mic (sequential)</Text>
+              <Text style={styles.menuBtnDesc}>Camera and microphone, one after the other</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("foreground")}>
               <Text style={styles.menuBtnTitle}>recheckOnForeground</Text>
-              <Text style={styles.menuBtnDesc}>v0.7.0 — auto re-check on app resume</Text>
+              <Text style={styles.menuBtnDesc}>Notice changes made in Settings</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("location-bundle")}>
-              <Text style={styles.menuBtnTitle}>LOCATION_BACKGROUND bundle</Text>
-              <Text style={styles.menuBtnDesc}>
-                v0.7.0 — platform-aware (iOS: 1 entry, Android: 2)
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("refresh")}>
-              <Text style={styles.menuBtnTitle}>refresh() primitive</Text>
-              <Text style={styles.menuBtnDesc}>
-                v0.8.0 — force engine.request() bypassing check()
-              </Text>
+            <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("location")}>
+              <Text style={styles.menuBtnTitle}>Background location</Text>
+              <Text style={styles.menuBtnDesc}>One gate inside another</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("hook-ui")}>
-              <Text style={styles.menuBtnTitle}>Hook render props + handler.ui</Text>
-              <Text style={styles.menuBtnDesc}>
-                v0.8.0 — imperative flows without PermissionGate
-              </Text>
+              <Text style={styles.menuBtnTitle}>renderPrePrompt and ui</Text>
+              <Text style={styles.menuBtnDesc}>Your own prompts, inside the screen</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.menuBtn} onPress={() => setDemo("contacts")}>
-              <Text style={styles.menuBtnTitle}>Limited contacts + requestFullAccess</Text>
-              <Text style={styles.menuBtnDesc}>iOS 18+ limited contacts upgrade flow</Text>
+              <Text style={styles.menuBtnTitle}>Limited contacts</Text>
+              <Text style={styles.menuBtnDesc}>Let the user select more contacts (iOS 18 and later)</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -103,8 +90,7 @@ export default function App() {
                 {demo === "gate" && <GateDemo />}
                 {demo === "multi" && <MultiDemo />}
                 {demo === "foreground" && <ForegroundRecheckDemo />}
-                {demo === "location-bundle" && <LocationBundleDemo />}
-                {demo === "refresh" && <RefreshDemo />}
+                {demo === "location" && <LocationDemo />}
                 {demo === "hook-ui" && <HookUIDemo />}
                 {demo === "contacts" && <ContactsDemo />}
               </Suspense>

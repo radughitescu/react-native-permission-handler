@@ -1,52 +1,57 @@
-import { Text, View } from "react-native";
+import { useState } from "react";
+import { Text, TouchableOpacity, View } from "react-native";
 import { LimitedUpgradePrompt, PermissionGate } from "react-native-permission-handler";
-import { CONTACTS, styles } from "./shared";
+import { styles } from "./shared";
 
 export default function ContactsDemo() {
   return (
     <View style={styles.demoCard}>
-      <Text style={styles.demoTitle}>Limited contacts + requestFullAccess</Text>
-      <Text style={styles.demoSubtitle}>iOS 18+ limited contacts upgrade flow</Text>
+      <Text style={styles.demoTitle}>Limited contacts</Text>
+      <Text style={styles.demoSubtitle}>On iOS 18 and later, choose "Select Contacts" when iOS asks</Text>
 
       <PermissionGate
-        permission={CONTACTS}
-        prePrompt={{
-          title: "Contacts Access",
-          message: "We need your contacts so you can invite friends.",
-        }}
+        permission="contacts"
+        prePrompt={{ title: "Invite friends", message: "Choose friends from your contacts." }}
         blockedPrompt={{
-          title: "Contacts Blocked",
-          message: "Please enable contacts access in Settings.",
-          dismissLabel: "Maybe Later",
+          title: "Contacts are off",
+          message: "You can turn on access to contacts in Settings.",
         }}
-        fallback={<Text style={styles.fallback}>Checking permission...</Text>}
-        renderLimited={(handler) => (
-          <View>
-            <View style={styles.limitedBox}>
-              <Text style={styles.limitedText}>
-                Limited access granted. You selected specific contacts only.
-              </Text>
-            </View>
-            <LimitedUpgradePrompt
-              visible
-              title="Share more contacts?"
-              message="You shared a few contacts. Choose more to find additional friends."
-              upgradeLabel="Choose Contacts"
-              dismissLabel="Keep current selection"
-              onUpgrade={async () => {
-                await handler.requestFullAccess();
-              }}
-              onDismiss={handler.dismissBlocked}
-            />
-          </View>
+        renderDenied={({ check }) => (
+          <TouchableOpacity style={styles.outlineBtn} onPress={check}>
+            <Text style={styles.outlineBtnText}>Invite friends</Text>
+          </TouchableOpacity>
         )}
+        renderLimited={(contacts) => <SelectedContacts selectMore={contacts.requestFullAccess} />}
       >
         <View style={styles.grantedBox}>
-          <Text style={styles.grantedText}>
-            Contacts is granted! This content is only visible when permission is active.
-          </Text>
+          <Text style={styles.grantedText}>All contacts go here.</Text>
         </View>
       </PermissionGate>
+    </View>
+  );
+}
+
+function SelectedContacts({ selectMore }: { selectMore: () => Promise<unknown> }) {
+  const [isPromptOpen, setIsPromptOpen] = useState(false);
+
+  return (
+    <View>
+      <View style={styles.limitedBox}>
+        <Text style={styles.limitedText}>The contacts that you selected go here.</Text>
+      </View>
+      <TouchableOpacity style={styles.outlineBtn} onPress={() => setIsPromptOpen(true)}>
+        <Text style={styles.outlineBtnText}>Missing a friend?</Text>
+      </TouchableOpacity>
+      <LimitedUpgradePrompt
+        visible={isPromptOpen}
+        title="Missing a friend?"
+        message="This app sees only the contacts that you selected."
+        onUpgrade={() => {
+          setIsPromptOpen(false);
+          void selectMore();
+        }}
+        onDismiss={() => setIsPromptOpen(false)}
+      />
     </View>
   );
 }

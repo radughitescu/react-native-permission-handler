@@ -1,11 +1,29 @@
 import { StyleSheet, Text, View } from "react-native";
-import { Permissions } from "react-native-permission-handler/rnp";
+import type { PermissionHandlerResult } from "react-native-permission-handler";
 
-export const CAMERA = Permissions.CAMERA;
-export const MICROPHONE = Permissions.MICROPHONE;
-export const CONTACTS = Permissions.CONTACTS;
+export function HandlerStatus({ handler }: { handler: PermissionHandlerResult }) {
+  return (
+    <View>
+      <View style={styles.statusRow}>
+        <Text style={styles.label}>state</Text>
+        <Text style={styles.value}>{handler.state}</Text>
+      </View>
+      <View style={styles.statusRow}>
+        <Text style={styles.label}>nativeStatus</Text>
+        <Text style={styles.value}>{handler.nativeStatus ?? "null"}</Text>
+      </View>
+      <View style={styles.flags}>
+        <Flag label="isGranted" active={handler.isGranted} />
+        <Flag label="isDenied" active={handler.isDenied} />
+        <Flag label="isBlocked" active={handler.isBlocked} />
+        <Flag label="isChecking" active={handler.isChecking} />
+        <Flag label="isUnavailable" active={handler.isUnavailable} />
+      </View>
+    </View>
+  );
+}
 
-export function Flag({ label, active }: { label: string; active: boolean }) {
+function Flag({ label, active }: { label: string; active: boolean }) {
   return (
     <View style={[styles.flag, active && styles.flagActive]}>
       <Text style={[styles.flagText, active && styles.flagTextActive]}>{label}</Text>
@@ -32,7 +50,6 @@ export const styles = StyleSheet.create({
   },
   label: { fontSize: 14, color: "#555" },
   value: { fontSize: 14, fontWeight: "600", color: "#333" },
-  granted: { color: "#34C759" },
   flags: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12, marginBottom: 16 },
   flag: { backgroundColor: "#f0f0f0", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   flagActive: { backgroundColor: "#007AFF" },
@@ -69,5 +86,6 @@ export const styles = StyleSheet.create({
     marginTop: 12,
   },
   activePromptTitle: { fontSize: 15, fontWeight: "600", marginBottom: 8, textAlign: "center" },
+  activePromptText: { fontSize: 14, color: "#555", textAlign: "center" },
   fallback: { fontSize: 14, color: "#999", textAlign: "center", padding: 20 },
 });
