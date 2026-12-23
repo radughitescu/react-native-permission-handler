@@ -119,9 +119,10 @@ function bluetoothBundle(): string[] {
 }
 
 function locationBackgroundBundle(): string[] {
-  return Platform.OS === "ios"
-    ? [permissionsBase.LOCATION_WHEN_IN_USE]
-    : [permissionsBase.LOCATION_WHEN_IN_USE, permissionsBase.LOCATION_ALWAYS];
+  const hasOwnPermission = Platform.OS !== "ios" && androidApiLevel() >= 29;
+  return hasOwnPermission
+    ? [permissionsBase.LOCATION_WHEN_IN_USE, permissionsBase.LOCATION_ALWAYS]
+    : [permissionsBase.LOCATION_WHEN_IN_USE];
 }
 
 function calendarsWriteOnlyBundle(): string[] {

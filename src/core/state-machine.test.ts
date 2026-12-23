@@ -300,8 +300,14 @@ describe("transition — SYNC event", () => {
     }
   }
 
-  it("leaves a request in flight alone", () => {
-    for (const status of ["granted", "limited", "denied", "blocked", "unavailable"] as const) {
+  it("ends a request in flight once access exists", () => {
+    for (const status of ["granted", "limited"] as const) {
+      expect(transition("requesting", { type: "SYNC", status })).toBe(status);
+    }
+  });
+
+  it("leaves a request in flight alone while access is missing", () => {
+    for (const status of ["denied", "blocked", "unavailable"] as const) {
       expect(transition("requesting", { type: "SYNC", status })).toBe("requesting");
     }
   });

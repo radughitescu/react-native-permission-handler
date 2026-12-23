@@ -11,8 +11,16 @@ import type {
   PermissionFlowState,
   PermissionStatus,
 } from "../types";
+import { runCallback } from "./callbacks";
 import { type StatusListener, publishStatus } from "./shared-status";
-import { type SystemAnswer, askSystem, correctCheck, forgetRefusals } from "./system-dialog";
+import {
+  type SystemAnswer,
+  type SystemRequest,
+  askSystem,
+  checkSystem,
+  correctCheck,
+  forgetRefusals,
+} from "./system-dialog";
 
 export type SettleCause = "request" | "dismiss" | "dismissBlocked" | "settings" | "sync";
 
@@ -24,7 +32,7 @@ export interface PermissionFlowOptions extends PermissionCallbacks {
   onTimeout?: () => void;
   skipPrePrompt?: boolean | "android";
   debug?: boolean | ((msg: string) => void);
-  onSettled?: (cause: SettleCause) => void;
+  onSettled?: (cause: SettleCause, gaveAccess: boolean) => void;
 }
 
 export interface PermissionFlowSnapshot {
@@ -44,7 +52,7 @@ export interface PermissionFlow {
   openSettings(): Promise<void>;
   dismiss(): void;
   dismissBlocked(): void;
-  reopenPrompt(): boolean;
+  reopenPrompt(): void;
   reset(): void;
   sync: StatusListener;
   handleForeground(recheck: boolean): void;
@@ -59,7 +67,20 @@ const STATE_AWAITING: Record<ResultEvent, PermissionFlowState> = {
   RECHECK_RESULT: "recheckingAfterSettings",
 };
 
+const TRANSITIONAL_STATES: ReadonlySet<PermissionFlowState> = new Set<PermissionFlowState>([
+  "checking",
+  "requesting",
+  "openingSettings",
+  "recheckingAfterSettings",
+]);
+
 const IDLE: PermissionFlowSnapshot = { state: "idle", nativeStatus: null };
+
+interface Operation {
+  engine: PermissionEngine;
+  generation: number;
+  grantCount: number;
+}
 
 function accessLevel(status: PermissionStatus): number {
   if (status === "granted") return 2;
@@ -82,14 +103,21 @@ export function createPermissionFlow(
 ): PermissionFlow {
   let snapshot = IDLE;
   let generation = 0;
+  let resetGeneration = 0;
   let pendingAnswer: Promise<PermissionStatus> | null = null;
+  let systemRequest: SystemRequest | null = null;
   let isInSettings = false;
   let announcedLevel = 0;
+  let grantCount = 0;
   let isBatching = false;
   const listeners = new Set<() => void>();
 
   const logger = () => createDebugLogger(readOptions().debug, permission);
   const lastKnownStatus = () => snapshot.nativeStatus ?? "denied";
+  const isWaitingForAnswer = () => pendingAnswer !== null && !systemRequest?.isOverdue();
+
+  const begin = (): Operation => ({ engine: readOptions().engine, generation, grantCount });
+  const isCurrent = (operation: Operation) => operation.generation === generation;
 
   function notify(): void {
     if (isBatching) return;
@@ -130,22 +158,35 @@ export function createPermissionFlow(
     moveTo(transition(from, event), `${event.type}:${status}`, status);
   }
 
-  function announceGrant(status: PermissionStatus, notice: GrantNotice): void {
-    const level = accessLevel(status);
-    const isDue = notice === "always" ? level > 0 : notice === "ifNew" && level > announcedLevel;
-    if (level === 0 || notice !== "never") announcedLevel = level;
-    if (isDue) readOptions().onGrant?.();
+  function announceGrant(
+    status: PermissionStatus,
+    isDue = accessLevel(status) > announcedLevel,
+  ): boolean {
+    announcedLevel = accessLevel(status);
+    if (!isDue) return false;
+    grantCount += 1;
+    void runCallback(readOptions().onGrant);
+    return true;
+  }
+
+  function isGrantDue(status: PermissionStatus, notice: GrantNotice, since: number): boolean {
+    if (notice === "never" || !hasAccess(status)) return false;
+    const wasSilent = notice === "always" && grantCount === since;
+    return wasSilent || accessLevel(status) > announcedLevel;
   }
 
   function learn(
+    operation: Operation,
     type: ResultEvent,
     status: PermissionStatus,
-    startedIn: number,
     { notice = "ifNew", justDenied = false }: { notice?: GrantNotice; justDenied?: boolean } = {},
-  ): void {
-    if (generation === startedIn) applyResult(type, status, justDenied);
-    publishStatus(readOptions().engine, permission, status, sync);
-    if (generation === startedIn) announceGrant(status, notice);
+  ): boolean {
+    const isIgnored = operation.generation < resetGeneration;
+    if (isCurrent(operation)) applyResult(type, status, justDenied);
+    const source = isCurrent(operation) || isIgnored ? sync : undefined;
+    publishStatus(operation.engine, permission, status, source);
+    if (!isCurrent(operation)) return false;
+    return announceGrant(status, isGrantDue(status, notice, operation.grantCount));
   }
 
   function reportFailure(method: string, error: unknown): void {
@@ -156,10 +197,12 @@ export function createPermissionFlow(
     );
   }
 
-  async function readStatus(): Promise<PermissionStatus | null> {
-    const { engine } = readOptions();
+  async function readStatus({ engine }: Operation): Promise<PermissionStatus | null> {
+    const hadAccess = hasAccess(lastKnownStatus());
     try {
-      return correctCheck(engine, permission, await engine.check(permission));
+      const status = await checkSystem(engine, permission);
+      const gotAccess = !hadAccess && hasAccess(lastKnownStatus());
+      return gotAccess && !hasAccess(status) ? lastKnownStatus() : status;
     } catch (error) {
       reportFailure("check", error);
       return null;
@@ -167,88 +210,90 @@ export function createPermissionFlow(
   }
 
   async function recheck(): Promise<void> {
-    const startedIn = generation;
-    const status = await readStatus();
-    if (status) learn("CHECK_RESULT", status, startedIn);
+    const operation = begin();
+    const status = await readStatus(operation);
+    if (status && isCurrent(operation)) learn(operation, "CHECK_RESULT", status);
   }
 
   async function checkWith(notice: GrantNotice): Promise<PermissionStatus> {
-    const startedIn = generation;
-    if (!hasAccess(snapshot.state)) apply({ type: "CHECK" });
+    const operation = begin();
+    if (snapshot.state === "requesting" && !isWaitingForAnswer()) moveTo("checking", "CHECK");
+    else if (!hasAccess(snapshot.state)) apply({ type: "CHECK" });
 
-    const status = await readStatus();
+    const status = await readStatus(operation);
+    if (!isCurrent(operation)) return status ?? lastKnownStatus();
     if (!status) {
-      if (generation === startedIn && snapshot.state === "checking") moveTo("idle", "CHECK_FAILED");
+      if (snapshot.state === "checking") moveTo("idle", "CHECK_FAILED");
       return lastKnownStatus();
     }
 
     const asksRightAway =
-      generation === startedIn &&
-      status === "denied" &&
-      shouldSkipPrePrompt(readOptions().skipPrePrompt, Platform.OS);
+      status === "denied" && shouldSkipPrePrompt(readOptions().skipPrePrompt, Platform.OS);
     if (!asksRightAway) {
-      learn("CHECK_RESULT", status, startedIn, { notice });
+      learn(operation, "CHECK_RESULT", status, { notice });
       return status;
     }
     return batch(() => {
-      learn("CHECK_RESULT", status, startedIn, { notice });
+      learn(operation, "CHECK_RESULT", status, { notice });
       logger().info("skipPrePrompt: bypassing prePrompt, requesting immediately");
       return request();
     });
   }
 
   async function ask(start: PermissionFlowEvent): Promise<PermissionStatus> {
-    const startedIn = generation;
+    const operation = begin();
     const isIOS = Platform.OS === "ios";
+    systemRequest = null;
     apply(start);
 
-    let statusBefore = snapshot.nativeStatus;
-    if (isIOS && !statusBefore) {
-      statusBefore = await readStatus();
-      if (generation !== startedIn) return lastKnownStatus();
-    }
+    const statusBefore = isIOS ? await readStatus(operation) : null;
+    if (!isCurrent(operation)) return lastKnownStatus();
 
-    let answer: SystemAnswer;
+    let answer: SystemAnswer | null;
     try {
-      const { engine, requestTimeout } = readOptions();
-      answer = await askSystem(engine, permission, getDefaultRequestTimeout(requestTimeout));
+      const timeoutMs = getDefaultRequestTimeout(readOptions().requestTimeout);
+      systemRequest = askSystem(operation.engine, permission, timeoutMs);
+      answer = await systemRequest.answer;
     } catch (error) {
-      return handleRequestFailure(error, startedIn);
+      return handleRequestFailure(error, operation);
     }
+    if (!answer) return lastKnownStatus();
 
     const { status, dialogAppeared, previousStatus } = answer;
     const justDenied = isIOS
       ? statusBefore === "denied"
       : dialogAppeared && previousStatus !== "blocked";
-    learn("REQUEST_RESULT", status, startedIn, { notice: "always", justDenied });
-    if (generation === startedIn) {
-      if (status === "denied") readOptions().onDeny?.();
-      if (status === "blocked") readOptions().onBlock?.();
-      readOptions().onSettled?.("request");
+    const gaveAccess = learn(operation, "REQUEST_RESULT", status, {
+      notice: "always",
+      justDenied,
+    });
+    if (isCurrent(operation)) {
+      if (status === "denied") void runCallback(readOptions().onDeny);
+      if (status === "blocked") void runCallback(readOptions().onBlock);
+      readOptions().onSettled?.("request", gaveAccess);
     }
     return status;
   }
 
-  function handleRequestFailure(error: unknown, startedIn: number): PermissionStatus {
-    const isCurrent = generation === startedIn;
+  function handleRequestFailure(error: unknown, operation: Operation): PermissionStatus {
     if (error instanceof PermissionTimeoutError) {
-      if (isCurrent) {
+      if (isCurrent(operation)) {
         moveTo("blockedPrompt", "REQUEST_TIMEOUT");
-        readOptions().onTimeout?.();
-        readOptions().onSettled?.("request");
+        void runCallback(readOptions().onTimeout);
+        readOptions().onSettled?.("request", false);
       }
       return "blocked";
     }
     reportFailure("request", error);
-    if (isCurrent) {
+    if (isCurrent(operation)) {
       if (snapshot.state === "requesting") moveTo("denied", "REQUEST_FAILED");
-      readOptions().onSettled?.("request");
+      readOptions().onSettled?.("request", false);
     }
     return "denied";
   }
 
   function start(event: PermissionFlowEvent): Promise<PermissionStatus> {
-    if (pendingAnswer) return pendingAnswer;
+    if (pendingAnswer && isWaitingForAnswer()) return pendingAnswer;
     const answer: Promise<PermissionStatus> = ask(event).finally(() => {
       if (pendingAnswer === answer) pendingAnswer = null;
     });
@@ -269,80 +314,82 @@ export function createPermissionFlow(
   }
 
   async function requestFullAccess(): Promise<PermissionStatus> {
-    const { engine } = readOptions();
-    if (!engine.requestFullAccess) {
+    const operation = begin();
+    if (!operation.engine.requestFullAccess) {
       throw new Error(
         "[react-native-permission-handler] The current engine does not implement requestFullAccess(). " +
           "The react-native-permissions and Expo engines implement it for photos and contacts; custom engines must implement it themselves.",
       );
     }
-    const startedIn = generation;
-    const status = await engine.requestFullAccess(permission);
-    if (generation === startedIn) await recheck();
+    const status = await operation.engine.requestFullAccess(permission);
+    if (isCurrent(operation)) await recheck();
     return status;
   }
 
   async function openSettings(): Promise<void> {
-    const startedIn = generation;
+    const operation = begin();
     apply({ type: "OPEN_SETTINGS" });
     isInSettings = true;
     try {
-      await readOptions().engine.openSettings(permission);
+      await operation.engine.openSettings(permission);
     } catch (error) {
       reportFailure("openSettings", error);
-      if (generation !== startedIn) return;
+      if (!isCurrent(operation)) return;
       isInSettings = false;
       if (snapshot.state === "openingSettings") moveTo("blockedPrompt", "OPEN_SETTINGS_FAILED");
     }
   }
 
   async function returnFromSettings(): Promise<void> {
-    const startedIn = generation;
+    const operation = begin();
     apply({ type: "SETTINGS_RETURN" });
-    forgetRefusals(readOptions().engine, permission);
+    forgetRefusals(operation.engine, permission);
 
-    const status = await readStatus();
+    const status = await readStatus(operation);
+    if (!isCurrent(operation)) return;
     if (!status) {
-      if (generation === startedIn && snapshot.state === "recheckingAfterSettings") {
-        moveTo("blockedPrompt", "CHECK_FAILED");
-      }
+      if (snapshot.state === "recheckingAfterSettings") moveTo("blockedPrompt", "CHECK_FAILED");
       return;
     }
-    learn("RECHECK_RESULT", status, startedIn);
-    if (generation !== startedIn) return;
-    readOptions().onSettingsReturn?.(hasAccess(status));
-    readOptions().onSettled?.("settings");
+    const gaveAccess = learn(operation, "RECHECK_RESULT", status);
+    if (!isCurrent(operation)) return;
+    void runCallback(() => readOptions().onSettingsReturn?.(hasAccess(status)));
+    readOptions().onSettled?.("settings", gaveAccess);
   }
 
   function closePrompt(event: PermissionFlowEvent, cause: SettleCause): void {
     if (transition(snapshot.state, event) === snapshot.state) return;
     apply(event);
-    readOptions().onDeny?.();
-    readOptions().onSettled?.(cause);
+    void runCallback(readOptions().onDeny);
+    readOptions().onSettled?.(cause, false);
   }
 
-  function reopenPrompt(): boolean {
+  function reopenPrompt(): void {
     const { state, nativeStatus } = snapshot;
-    if (!nativeStatus) return false;
-    if (state === "idle" || state === "denied" || state === "blocked") {
-      batch(() => {
-        apply({ type: "CHECK" });
-        applyResult("CHECK_RESULT", nativeStatus, false);
-      });
-    }
-    return true;
+    if (!nativeStatus) return;
+    if (state !== "idle" && state !== "denied" && state !== "blocked") return;
+    const status = correctCheck(readOptions().engine, permission, nativeStatus);
+    batch(() => {
+      apply({ type: "CHECK" });
+      applyResult("CHECK_RESULT", status, false);
+    });
   }
 
   function sync(status: PermissionStatus): void {
-    if (pendingAnswer) return;
+    if (isWaitingForAnswer() && !hasAccess(status)) return;
+    const known = snapshot.nativeStatus;
+    const isGained = known !== null && accessLevel(status) > accessLevel(known);
     const event: PermissionFlowEvent = { type: "SYNC", status };
     moveTo(transition(snapshot.state, event), `${event.type}:${status}`, status);
-    announceGrant(status, "ifNew");
-    readOptions().onSettled?.("sync");
+    if (!isGained) announcedLevel = Math.min(announcedLevel, accessLevel(status));
+    const gaveAccess = isGained && announceGrant(status);
+    readOptions().onSettled?.("sync", gaveAccess);
   }
 
-  function disconnect(): void {
+  function abandon(): void {
     generation += 1;
+    systemRequest?.leave();
+    systemRequest = null;
     pendingAnswer = null;
     isInSettings = false;
   }
@@ -366,7 +413,8 @@ export function createPermissionFlow(
     dismissBlocked: () => closePrompt({ type: "BLOCKED_PROMPT_DISMISS" }, "dismissBlocked"),
     reopenPrompt,
     reset() {
-      disconnect();
+      abandon();
+      resetGeneration = generation;
       announcedLevel = 0;
       moveTo("idle", "RESET", null);
     },
@@ -375,10 +423,13 @@ export function createPermissionFlow(
       if (isInSettings) {
         isInSettings = false;
         void returnFromSettings();
-      } else if (recheckAccess && !pendingAnswer) {
+      } else if (recheckAccess && !isWaitingForAnswer()) {
         void recheck();
       }
     },
-    disconnect,
+    disconnect() {
+      abandon();
+      if (TRANSITIONAL_STATES.has(snapshot.state)) moveTo("idle", "DISCONNECT");
+    },
   };
 }

@@ -2,10 +2,14 @@ import { StrictMode, createElement } from "react";
 import { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  catchRejections,
   createEngine,
   deferred,
+  hasActivity,
   leaveAndReturn,
   mountHook,
+  mountInActivity,
+  nextTask,
   resetHarness,
   run,
   settle,
@@ -17,6 +21,7 @@ import type { MultiPermissionEntry, MultiplePermissionsConfig, PermissionStatus 
 vi.mock("react-native", async () => (await import("../../test/harness")).reactNative);
 vi.mock("../engines/auto", async () => (await import("../../test/harness")).autoEngine);
 
+import { createMultiPermissionFlow } from "./multi-permission-flow";
 import { useMultiplePermissions } from "./use-multiple-permissions";
 import { usePermissionHandler } from "./use-permission-handler";
 
@@ -62,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   resetHarness();
   errors.restore();
+  vi.useRealTimers();
 });
 
 describe("onAllGranted", () => {
@@ -103,6 +109,62 @@ describe("onAllGranted", () => {
     expect(calls).toEqual(["photos", "camera", "all"]);
   });
 
+  it.each(["request", "openSettings"] as const)(
+    "fires when %s() of an entry gives the last missing access, without a run",
+    async (action) => {
+      const statuses: Record<string, PermissionStatus> = {
+        "native.camera": "granted",
+        "native.microphone": "blocked",
+      };
+      const engine = reporting(statuses);
+      const onAllGranted = vi.fn();
+      const hook = mount({ engine, autoCheck: true, onAllGranted });
+      await settle();
+
+      statuses["native.microphone"] = "granted";
+      await run(() => hook.current.handlers.microphone?.[action]());
+      await leaveAndReturn();
+
+      expect(hook.current.allGranted).toBe(true);
+      expect(onAllGranted).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("stays silent after a visit to Settings that changed nothing", async () => {
+    const engine = reporting({ "native.camera": "granted", "native.microphone": "granted" });
+    const onAllGranted = vi.fn();
+    const hook = mount({ engine, autoCheck: true, onAllGranted });
+    await settle();
+
+    await run(() => hook.current.handlers.camera?.openSettings());
+    await leaveAndReturn();
+
+    expect(onAllGranted).not.toHaveBeenCalled();
+  });
+
+  it("fires once when another component notices the access from Settings first", async () => {
+    const statuses: Record<string, PermissionStatus> = {
+      "native.camera": "granted",
+      "native.microphone": "blocked",
+    };
+    const engine = reporting(statuses);
+    mountHook(usePermissionHandler, {
+      ...prompts,
+      permission: microphone.permission,
+      engine,
+      recheckOnForeground: true,
+    });
+    const onAllGranted = vi.fn();
+    const hook = mount({ engine, onAllGranted });
+    await run(() => hook.current.request());
+    await run(() => hook.current.handlers.microphone?.openSettings());
+    statuses["native.microphone"] = "granted";
+
+    await leaveAndReturn();
+
+    expect(onAllGranted).toHaveBeenCalledTimes(1);
+  });
+
   it("fires on every request() that finds everything granted", async () => {
     const engine = reporting({ "native.camera": "granted", "native.microphone": "granted" });
     const onAllGranted = vi.fn();
@@ -114,6 +176,242 @@ describe("onAllGranted", () => {
     await run(() => hook.current.request());
 
     expect(onAllGranted).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("onGrant of an entry", () => {
+  const twoOnOne = (first: () => void, second: () => void) => [
+    entry("scan", { permission: "native.shared", onGrant: first }),
+    entry("photo", { permission: "native.shared", onGrant: second }),
+  ];
+
+  it("runs once per run, also for two entries with one permission", async () => {
+    const engine = reporting({ "native.shared": "granted" });
+    const first = vi.fn();
+    const second = vi.fn();
+    const hook = mount({ engine, permissions: twoOnOne(first, second) });
+
+    await run(() => hook.current.request());
+
+    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("stays silent on mount, also for two entries with one permission", async () => {
+    const engine = reporting({ "native.shared": "granted" });
+    const first = vi.fn();
+    const second = vi.fn();
+    mount({ engine, autoCheck: true, permissions: twoOnOne(first, second) });
+    await settle();
+
+    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it("stays silent when another component checks access that is not new", async () => {
+    const engine = reporting({ "native.camera": "granted" });
+    const onGrant = vi.fn();
+    mount({ engine, autoCheck: true, permissions: [entry("camera", { onGrant })] });
+    await settle();
+
+    mountHook(usePermissionHandler, { ...prompts, permission: camera.permission, engine });
+    await settle();
+
+    expect(onGrant).not.toHaveBeenCalled();
+  });
+
+  it("runs in a run that starts before the check on mount has ended", async () => {
+    const engine = reporting({ "native.camera": "granted" });
+    const onGrant = vi.fn();
+    const hook = mount({ engine, autoCheck: true, permissions: [entry("camera", { onGrant })] });
+
+    await run(() => hook.current.request());
+
+    expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("that throws does not lock the flow", async () => {
+    const rejections = catchRejections();
+    const failure = new Error("Bug in the app");
+    const onGrant = () => {
+      throw failure;
+    };
+    const engine = reporting({ "native.camera": "granted" });
+    const hook = mount({ engine, permissions: [entry("camera", { onGrant }), microphone] });
+
+    await run(() => hook.current.request());
+
+    expect(hook.current.activePermission).toBe("microphone");
+    await nextTask();
+    rejections.restore();
+    expect(rejections.errors).toEqual([failure]);
+  });
+});
+
+describe("a run", () => {
+  it("is not stopped by an entry that had its turn", async () => {
+    const engine = reporting({ "native.camera": "blocked" });
+    const hook = mount({ engine });
+    await run(() => hook.current.request());
+    act(() => hook.current.handlers.camera?.dismissBlocked());
+    expect(hook.current.activePermission).toBe("microphone");
+
+    await run(() => hook.current.handlers.camera?.openSettings());
+    await leaveAndReturn();
+
+    expect(hook.current.activePermission).toBe("microphone");
+  });
+
+  it("starts once, also when an entry is answered while it reads the statuses", async () => {
+    const location = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.check.mockImplementation((permission) =>
+      permission === "native.location" ? location.promise : Promise.resolve("denied"),
+    );
+    const hook = mount({ engine, permissions: [camera, microphone, entry("location")] });
+    act(() => {
+      void hook.current.request();
+    });
+    await settle();
+    await run(() => hook.current.handlers.camera?.request());
+
+    await run(() => location.resolve("denied"));
+    expect(hook.current.activePermission).toBe("microphone");
+    engine.check.mockClear();
+    await run(() => hook.current.request());
+
+    expect(engine.check).not.toHaveBeenCalled();
+  });
+
+  it("goes on without an entry whose check gets no answer", async () => {
+    vi.useFakeTimers();
+    const engine = createEngine();
+    engine.check.mockReturnValueOnce(new Promise(() => {}));
+    const hook = mount({ engine });
+    act(() => {
+      void hook.current.request();
+    });
+
+    await run(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(hook.current.statuses.camera).toBe("idle");
+    expect(hook.current.activePermission).toBe("microphone");
+  });
+
+  it("does not start after unmount", async () => {
+    const engine = createEngine();
+    const onGrant = vi.fn();
+    const hook = mount({ engine, permissions: [entry("camera", { onGrant })] });
+    const { request, resume } = hook.current;
+    hook.unmount();
+
+    await run(() => request());
+    await run(() => resume());
+
+    expect(engine.check).not.toHaveBeenCalled();
+    const other = mountHook(usePermissionHandler, {
+      ...prompts,
+      permission: camera.permission,
+      engine,
+    });
+    await run(() => other.current.request());
+    expect(onGrant).not.toHaveBeenCalled();
+  });
+});
+
+describe("a component that is hidden and shown again", () => {
+  const connect = (options: Partial<MultiplePermissionsConfig> = {}) => {
+    const engine = createEngine();
+    const config = {
+      engine,
+      permissions: [camera, microphone],
+      strategy: "sequential" as const,
+      ...options,
+    };
+    const flow = createMultiPermissionFlow(config.permissions, () => config);
+    flow.syncEntries();
+    return { engine, flow };
+  };
+
+  it("goes on with its run", async () => {
+    const { flow } = connect();
+    await flow.request();
+
+    flow.disconnect();
+    flow.syncEntries();
+    await settle();
+    expect(flow.getSnapshot().activePermission).toBe("camera");
+    expect(flow.getSnapshot().statuses.camera).toBe("prePrompt");
+    await flow.actionsFor("camera").request();
+
+    expect(flow.getSnapshot().activePermission).toBe("microphone");
+  });
+
+  it("moves on when the active entry got access in the meantime", async () => {
+    const { engine, flow } = connect();
+    await flow.request();
+
+    flow.disconnect();
+    engine.check.mockImplementation(async (permission) =>
+      permission === "native.camera" ? "granted" : "denied",
+    );
+    flow.syncEntries();
+    await settle();
+
+    expect(flow.getSnapshot().statuses.camera).toBe("granted");
+    expect(flow.getSnapshot().activePermission).toBe("microphone");
+  });
+
+  it("can start a run after it was hidden during the start of one", async () => {
+    const early = deferred<PermissionStatus>();
+    const { engine, flow } = connect({ autoCheck: false });
+    engine.check.mockReturnValueOnce(early.promise);
+    const interrupted = flow.request();
+    flow.disconnect();
+    flow.syncEntries();
+    early.resolve("denied");
+    await interrupted;
+    expect(flow.getSnapshot().activePermission).toBeNull();
+
+    await flow.request();
+
+    expect(flow.getSnapshot().activePermission).toBe("camera");
+  });
+
+  it("keeps showing access that exists", async () => {
+    const { engine, flow } = connect();
+    engine.check.mockResolvedValue("granted");
+    await flow.request();
+    const seen: string[] = [];
+    flow.subscribe(() => seen.push(...Object.values(flow.getSnapshot().statuses)));
+
+    flow.disconnect();
+    flow.syncEntries();
+    await settle();
+
+    expect(seen.filter((state) => state !== "granted")).toEqual([]);
+  });
+
+  it.skipIf(!hasActivity)("goes on with its run inside <Activity>", async () => {
+    const engine = createEngine();
+    const latest: { hook?: ReturnType<typeof useMultiplePermissions> } = {};
+    function Host() {
+      latest.hook = useMultiplePermissions({
+        engine,
+        permissions: [camera, microphone],
+        strategy: "sequential",
+      });
+      return null;
+    }
+    const { hide, show } = mountInActivity(createElement(Host));
+    await settle();
+    await run(() => latest.hook?.request());
+
+    await hide();
+    await show();
+    await settle();
+    expect(latest.hook?.activePermission).toBe("camera");
+    await run(() => latest.hook?.handlers.camera?.request());
+
+    expect(latest.hook?.activePermission).toBe("microphone");
   });
 });
 
@@ -283,6 +581,26 @@ describe("resume()", () => {
     expect(hook.current.statuses.camera).toBe("blockedPrompt");
   });
 
+  it("offers the dialog again on Android after the user only closed it", async () => {
+    vi.useFakeTimers();
+    useAndroid();
+    const engine = createEngine();
+    engine.request.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve("blocked"), 1_500)),
+    );
+    const hook = mount({ engine });
+    await run(() => hook.current.request());
+    act(() => {
+      void hook.current.handlers.camera?.request();
+    });
+    await run(() => vi.advanceTimersByTimeAsync(1_500));
+    expect(hook.current.statuses.camera).toBe("blocked");
+
+    await run(() => hook.current.resume());
+
+    expect(hook.current.statuses.camera).toBe("prePrompt");
+  });
+
   it("skips permissions the device does not have", async () => {
     const engine = reporting({ "native.camera": "unavailable" });
     const hook = mount({ engine });
@@ -385,6 +703,51 @@ describe("the list of permissions", () => {
     expect(hook.current.activePermission).toBe("microphone");
   });
 
+  it("asks for the new permission of the active entry", async () => {
+    const engine = createEngine();
+    const config = { engine, strategy: "sequential", autoCheck: false } as const;
+    const hook = mount({ ...config, permissions: [entry("location"), microphone] });
+    await run(() => hook.current.request());
+
+    const location = entry("location", { permission: "native.location.always" });
+    hook.update({ ...config, permissions: [location, microphone] });
+    await settle();
+
+    expect(hook.current.statuses.location).toBe("prePrompt");
+    expect(hook.current.activePermission).toBe("location");
+  });
+
+  it("moves the flow on when the active entry already has its new permission", async () => {
+    const engine = reporting({ "native.location.always": "granted" });
+    const config = { engine, strategy: "sequential", autoCheck: true } as const;
+    const hook = mount({ ...config, permissions: [entry("location"), microphone] });
+    await run(() => hook.current.request());
+
+    const onGrant = vi.fn();
+    const location = entry("location", { permission: "native.location.always", onGrant });
+    hook.update({ ...config, permissions: [location, microphone] });
+    await settle();
+
+    expect(hook.current.statuses.location).toBe("granted");
+    expect(hook.current.activePermission).toBe("microphone");
+    expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips a waiting entry whose new permission is already granted", async () => {
+    const engine = reporting({ "native.location.always": "granted" });
+    const config = { engine, strategy: "sequential", autoCheck: true } as const;
+    const last = entry("contacts");
+    const hook = mount({ ...config, permissions: [camera, entry("location"), last] });
+    await run(() => hook.current.request());
+
+    const location = entry("location", { permission: "native.location.always" });
+    hook.update({ ...config, permissions: [camera, location, last] });
+    await settle();
+    await run(() => hook.current.handlers.camera?.request());
+
+    expect(hook.current.activePermission).toBe("contacts");
+  });
+
   it("keeps the first of two entries with the same key", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const engine = createEngine();
@@ -402,6 +765,19 @@ describe("the list of permissions", () => {
 });
 
 describe("in StrictMode", () => {
+  it("runs no onGrant on mount", async () => {
+    const engine = reporting({ "native.camera": "granted" });
+    const onGrant = vi.fn();
+    mountHook(
+      useMultiplePermissions,
+      { engine, permissions: [entry("camera", { onGrant })], strategy: "sequential" as const },
+      (child) => createElement(StrictMode, null, child),
+    );
+    await settle();
+
+    expect(onGrant).not.toHaveBeenCalled();
+  });
+
   it("checks, asks and reports once per event", async () => {
     const engine = createEngine();
     const onGrant = vi.fn();

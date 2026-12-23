@@ -1,4 +1,5 @@
 import type { PermissionFlowEvent, PermissionFlowState, PermissionStatus } from "../types";
+import { hasAccess } from "./access";
 
 const REQUESTABLE_STATES: ReadonlySet<PermissionFlowState> = new Set<PermissionFlowState>([
   "idle",
@@ -12,7 +13,7 @@ const REQUESTABLE_STATES: ReadonlySet<PermissionFlowState> = new Set<PermissionF
 ]);
 
 function sync(state: PermissionFlowState, status: PermissionStatus): PermissionFlowState {
-  if (state === "requesting") return state;
+  if (state === "requesting" && !hasAccess(status)) return state;
 
   switch (status) {
     case "granted":

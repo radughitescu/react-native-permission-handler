@@ -185,6 +185,31 @@ describe("LimitedUpgradePrompt", () => {
       expect(screen.onUpgrade).toHaveBeenCalledTimes(1);
     });
 
+    it("runs the latest onUpgrade on time, however often its parent renders", async () => {
+      const calls: number[] = [];
+      let renderAgain = () => {};
+      function Parent() {
+        const [renders, setRenders] = useState(0);
+        renderAgain = () => setRenders(renders + 1);
+        return createElement(LimitedUpgradePrompt, {
+          visible: true,
+          ...copy,
+          onUpgrade: () => calls.push(renders),
+          onDismiss: vi.fn(),
+        });
+      }
+      const screen = show(createElement(Parent));
+      await screen.press("Select More");
+
+      for (let second = 1; second <= 4; second += 1) {
+        await wait(900);
+        act(() => renderAgain());
+        await wait(100);
+      }
+
+      expect(calls).toEqual([2]);
+    });
+
     it("runs onUpgrade once when the modal has reported it", async () => {
       const onUpgrade = vi.fn();
       const screen = show(

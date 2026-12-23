@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 const LONGEST_CLOSING_MS = 2_000;
@@ -27,19 +27,21 @@ export function LimitedUpgradePrompt({
 
   const isClosing = stage === "closing";
 
-  useEffect(() => {
-    if (!isClosing) return;
-    const timer = setTimeout(() => {
-      setStage("upgraded");
-      onUpgrade();
-    }, LONGEST_CLOSING_MS);
-    return () => clearTimeout(timer);
-  }, [isClosing, onUpgrade]);
-
   function finishClosing() {
     setStage("upgraded");
     onUpgrade();
   }
+
+  const latestFinish = useRef(finishClosing);
+  useEffect(() => {
+    latestFinish.current = finishClosing;
+  });
+
+  useEffect(() => {
+    if (!isClosing) return;
+    const timer = setTimeout(() => latestFinish.current(), LONGEST_CLOSING_MS);
+    return () => clearTimeout(timer);
+  }, [isClosing]);
 
   return (
     <Modal

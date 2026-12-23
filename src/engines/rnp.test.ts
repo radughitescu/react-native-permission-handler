@@ -525,39 +525,22 @@ describe("Permissions.BUNDLES", () => {
     expect(Permissions.BUNDLES.LOCATION_BACKGROUND).toEqual([Permissions.LOCATION_WHEN_IN_USE]);
   });
 
-  it("LOCATION_BACKGROUND on Android returns [ACCESS_FINE_LOCATION, ACCESS_BACKGROUND_LOCATION]", async () => {
+  it.each([
+    [28, ["android.permission.ACCESS_FINE_LOCATION"]],
+    [
+      29,
+      ["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION"],
+    ],
+  ])("LOCATION_BACKGROUND holds what Android API %i has", async (version, bundle) => {
     vi.resetModules();
-    vi.doMock("react-native", () => ({
-      Platform: {
-        OS: "android",
-        Version: 33,
-        select: (opts: Record<string, string>) => opts.android ?? opts.default,
-      },
-    }));
-    vi.doMock("react-native-permissions", () => ({
-      check: vi.fn(),
-      request: vi.fn(),
-      openSettings: vi.fn(),
-      checkNotifications: vi.fn(),
-      requestNotifications: vi.fn(),
-      PERMISSIONS: {
-        IOS: {},
-        ANDROID: {
-          ACCESS_FINE_LOCATION: "android.permission.ACCESS_FINE_LOCATION",
-          BLUETOOTH_SCAN: "android.permission.BLUETOOTH_SCAN",
-          BLUETOOTH_CONNECT: "android.permission.BLUETOOTH_CONNECT",
-          WRITE_CALENDAR: "android.permission.WRITE_CALENDAR",
-        },
-      },
-    }));
+    vi.doMock("react-native", () => ({ Platform: { OS: "android", Version: version } }));
+    vi.doMock("react-native-permissions", () => ({}));
     const { Permissions: AndroidPermissions } = await import("./rnp");
-    expect(AndroidPermissions.BUNDLES.LOCATION_BACKGROUND).toEqual([
-      "android.permission.ACCESS_FINE_LOCATION",
-      "android.permission.ACCESS_BACKGROUND_LOCATION",
-    ]);
     vi.doUnmock("react-native");
     vi.doUnmock("react-native-permissions");
     vi.resetModules();
+
+    expect(AndroidPermissions.BUNDLES.LOCATION_BACKGROUND).toEqual(bundle);
   });
 
   it("CALENDARS_WRITE_ONLY returns a single-entry string[]", () => {

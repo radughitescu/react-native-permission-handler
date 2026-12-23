@@ -6,6 +6,7 @@ import type {
   PermissionEngine,
   PermissionFlowState,
 } from "../types";
+import { runCallback } from "./callbacks";
 import {
   type PermissionFlow,
   type PermissionFlowOptions,
@@ -56,8 +57,12 @@ function uniqueEntries(entries: MultiPermissionEntry[]): Map<string, MultiPermis
   return byKey;
 }
 
+function isDone(state: PermissionFlowState): boolean {
+  return hasAccess(state) || state === "unavailable";
+}
+
 function hasNothingToAsk(state: PermissionFlowState): boolean {
-  return hasAccess(state) || state === "unavailable" || state === "idle";
+  return isDone(state) || state === "idle";
 }
 
 export function createMultiPermissionFlow(
@@ -69,6 +74,7 @@ export function createMultiPermissionFlow(
   const listeners = new Set<() => void>();
   let queue: string[] = [];
   let isRunning = false;
+  let isConnected = true;
   let generation = 0;
   let snapshot: MultiPermissionFlowSnapshot = {
     statuses: readStatuses(initialEntries),
@@ -107,15 +113,14 @@ export function createMultiPermissionFlow(
       onDeny: entry?.onDeny,
       onBlock: entry?.onBlock,
       onSettingsReturn: entry?.onSettingsReturn,
-      onSettled: (cause) => handleSettled(key, cause),
+      onSettled: (cause, gaveAccess) => handleSettled(key, cause, gaveAccess),
     };
   }
 
-  function addSlot(key: string, permission: string, engine: PermissionEngine): PermissionFlow {
+  function addSlot(key: string, permission: string, engine: PermissionEngine): void {
     const flow = createPermissionFlow(permission, () => flowOptions(key));
     flow.subscribe(() => publish());
     slots.set(key, { flow, engine, stopSharing: subscribeToStatus(engine, permission, flow.sync) });
-    return flow;
   }
 
   function removeSlot(key: string, slot: Slot): void {
@@ -124,27 +129,42 @@ export function createMultiPermissionFlow(
     slots.delete(key);
   }
 
-  function syncEntries(): void {
-    const { engine, permissions, autoCheck = true } = readOptions();
+  function updateSlots(): string[] {
+    const { engine, permissions } = readOptions();
     const entries = uniqueEntries(permissions);
+    const wasConnected = isConnected;
+    isConnected = true;
 
     for (const [key, slot] of [...slots]) {
       if (entries.get(key)?.permission !== slot.flow.permission) removeSlot(key, slot);
-      else if (slot.engine !== engine) {
+      else if (slot.engine !== engine || !wasConnected) {
         slot.stopSharing();
         slot.engine = engine;
         slot.stopSharing = subscribeToStatus(engine, slot.flow.permission, slot.flow.sync);
       }
     }
+    const unchecked = wasConnected ? [] : [...slots.keys()];
     for (const [key, { permission }] of entries) {
       if (slots.has(key)) continue;
-      const flow = addSlot(key, permission, engine);
-      if (autoCheck) void flow.checkWith("never");
+      addSlot(key, permission, engine);
+      unchecked.push(key);
     }
-
     publish();
+    return unchecked;
+  }
+
+  function syncEntries(): void {
+    const unchecked = updateSlots();
     const { activePermission } = snapshot;
-    if (activePermission !== null && !slots.has(activePermission)) advance();
+
+    if (readOptions().autoCheck ?? true) {
+      for (const key of unchecked) {
+        if (key !== activePermission) void slots.get(key)?.flow.checkWith("never");
+      }
+    }
+    if (activePermission === null) return;
+    if (!slots.has(activePermission)) advance();
+    else if (unchecked.includes(activePermission)) checkActive(activePermission);
   }
 
   function stop(): void {
@@ -153,8 +173,13 @@ export function createMultiPermissionFlow(
     publish(null);
   }
 
+  function announceAllGranted(): void {
+    const states = [...slots.keys()].map(stateOf);
+    if (states.length > 0 && states.every(hasAccess)) void runCallback(readOptions().onAllGranted);
+  }
+
   function advance(): void {
-    queue = queue.filter((key) => slots.has(key));
+    queue = queue.filter((key) => slots.has(key) && !isDone(stateOf(key)));
     const next = queue[0];
     if (next !== undefined) {
       publish(next);
@@ -162,8 +187,7 @@ export function createMultiPermissionFlow(
       return;
     }
     stop();
-    const states = [...slots.keys()].map(stateOf);
-    if (states.length > 0 && states.every(hasAccess)) readOptions().onAllGranted?.();
+    announceAllGranted();
   }
 
   function leaveQueue(key: string): void {
@@ -171,25 +195,35 @@ export function createMultiPermissionFlow(
   }
 
   function openPrompt(key: string): void {
-    const flow = slots.get(key)?.flow;
-    if (!flow || flow.reopenPrompt()) return;
-    const startedIn = generation;
-    void flow.check().then(() => {
-      const isStillActive = generation === startedIn && snapshot.activePermission === key;
-      if (!isStillActive || !hasNothingToAsk(stateOf(key))) return;
-      leaveQueue(key);
-      advance();
-    });
+    slots.get(key)?.flow.reopenPrompt();
+    const state = stateOf(key);
+    if (hasNothingToAsk(state) || state === "checking") checkActive(key);
   }
 
-  function handleSettled(key: string, cause: SettleCause): void {
+  function checkActive(key: string): void {
+    const startedIn = generation;
+    void slots
+      .get(key)
+      ?.flow.check()
+      .then(() => {
+        const isStillActive = generation === startedIn && snapshot.activePermission === key;
+        if (!isStillActive || !hasNothingToAsk(stateOf(key))) return;
+        leaveQueue(key);
+        advance();
+      });
+  }
+
+  function handleSettled(key: string, cause: SettleCause, gaveAccess: boolean): void {
+    if (!isRunning) {
+      if (gaveAccess) announceAllGranted();
+      return;
+    }
+    if (!queue.includes(key)) return;
+
     const state = stateOf(key);
     const isRefused = state === "denied" || state === "blocked";
-    if (!isRefused && !hasAccess(state) && state !== "unavailable") return;
-    if (cause === "sync") {
-      if (!isRunning || !queue.includes(key)) return;
-      if (isRefused && key !== snapshot.activePermission) return;
-    }
+    if (!isRefused && !isDone(state)) return;
+    if (cause === "sync" && isRefused && key !== snapshot.activePermission) return;
 
     leaveQueue(key);
     const stops = isRefused && cause !== "dismissBlocked";
@@ -198,26 +232,26 @@ export function createMultiPermissionFlow(
   }
 
   async function request(): Promise<void> {
-    if (isRunning) return;
+    if (isRunning || !isConnected) return;
     isRunning = true;
     const startedIn = generation;
-    syncEntries();
+    updateSlots();
     await Promise.all([...slots.values()].map(({ flow }) => flow.checkWith("always")));
     if (generation !== startedIn) return;
 
     const entries = uniqueEntries(readOptions().permissions);
     for (const [key, entry] of entries) {
-      if (stateOf(key) === "blockedPrompt") entry.onBlock?.();
+      if (stateOf(key) === "blockedPrompt") void runCallback(entry.onBlock);
     }
     queue = [...entries.keys()].filter((key) => !hasNothingToAsk(stateOf(key)));
     advance();
   }
 
   function resume(): void {
-    if (readOptions().strategy !== "sequential") return;
+    if (readOptions().strategy !== "sequential" || !isConnected) return;
     syncEntries();
     const pending = Object.entries(snapshot.statuses)
-      .filter(([, state]) => !hasAccess(state) && state !== "unavailable")
+      .filter(([, state]) => !isDone(state))
       .map(([key]) => key);
     if (pending.length === 0) return;
     queue = pending;
@@ -227,9 +261,12 @@ export function createMultiPermissionFlow(
 
   function disconnect(): void {
     generation += 1;
-    for (const [key, slot] of [...slots]) removeSlot(key, slot);
-    queue = [];
-    isRunning = false;
+    isConnected = false;
+    for (const { flow, stopSharing } of slots.values()) {
+      stopSharing();
+      flow.disconnect();
+    }
+    if (snapshot.activePermission === null) isRunning = false;
   }
 
   return {

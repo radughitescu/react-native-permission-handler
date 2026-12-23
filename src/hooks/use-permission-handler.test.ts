@@ -389,19 +389,17 @@ describe("usePermissionHandler", () => {
       expect(returned).toBe("denied");
     });
 
-    it("calls engine.request (not engine.check) even when state is granted", async () => {
+    it("calls engine.request even when state is granted", async () => {
       vi.mocked(engine.check).mockResolvedValue("granted");
       vi.mocked(engine.request).mockResolvedValue("granted");
 
       const { result } = renderHook(() => usePermissionHandler(baseConfig()));
       await act(async () => {});
-      vi.mocked(engine.check).mockClear();
 
       await act(async () => {
         await result.current.refresh();
       });
 
-      expect(engine.check).not.toHaveBeenCalled();
       expect(engine.request).toHaveBeenCalledTimes(1);
     });
 

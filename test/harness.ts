@@ -1,4 +1,5 @@
-import { type ReactNode, createElement } from "react";
+import * as React from "react";
+import { type ComponentType, type ReactNode, createElement } from "react";
 import { type ReactTestRenderer, act, create } from "react-test-renderer";
 import { vi } from "vitest";
 import type { PermissionEngine } from "../src/types";
@@ -130,3 +131,30 @@ export function spyOnErrors() {
     restore: () => spy.mockRestore(),
   };
 }
+
+export const nextTask = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+export function catchRejections() {
+  const listeners = process.listeners("unhandledRejection");
+  const errors: unknown[] = [];
+  process.removeAllListeners("unhandledRejection");
+  process.on("unhandledRejection", (error) => errors.push(error));
+  return {
+    errors,
+    restore: () => {
+      process.removeAllListeners("unhandledRejection");
+      for (const listener of listeners) process.on("unhandledRejection", listener);
+    },
+  };
+}
+
+export function mountInActivity(child: ReactNode) {
+  const { Activity } = React as unknown as { Activity: ComponentType<{ mode: string }> };
+  const element = (mode: string) => createElement(Activity, { mode }, child);
+  const root = render(element("visible"));
+  const setMode = (mode: string) =>
+    act(async () => root.update(createElement(Wrapper, null, element(mode))));
+  return { root, hide: () => setMode("hidden"), show: () => setMode("visible") };
+}
+
+export const hasActivity = "Activity" in React;

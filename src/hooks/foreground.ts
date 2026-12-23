@@ -1,5 +1,4 @@
 import { AppState } from "react-native";
-import type { StartCountdown } from "../core/with-timeout";
 
 function isAway(state: unknown): boolean {
   return state === "background" || state === "inactive";
@@ -15,8 +14,12 @@ export function onReturnToForeground(listener: () => void): () => void {
   return () => subscription.remove();
 }
 
-export const startForegroundCountdown: StartCountdown = (ms, onElapsed) => {
+export function startForegroundCountdown(
+  ms: number,
+  onElapsed: (wasAway: boolean) => void,
+): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let wasAway = isAway(AppState.currentState);
 
   const pause = () => clearTimeout(timer);
   const stop = () => {
@@ -27,15 +30,16 @@ export const startForegroundCountdown: StartCountdown = (ms, onElapsed) => {
     pause();
     timer = setTimeout(() => {
       stop();
-      onElapsed();
+      onElapsed(wasAway);
     }, ms);
   };
 
   const subscription = AppState.addEventListener("change", (state) => {
-    if (state === "active") restart();
-    else pause();
+    if (state === "active") return restart();
+    pause();
+    wasAway = true;
   });
-  if (!isAway(AppState.currentState)) restart();
+  if (!wasAway) restart();
 
   return stop;
-};
+}

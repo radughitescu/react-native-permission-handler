@@ -2,10 +2,14 @@ import { type ReactNode, StrictMode, createElement, useState } from "react";
 import { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  catchRejections,
   createEngine,
   deferred,
+  hasActivity,
   leaveAndReturn,
   mountHook,
+  mountInActivity,
+  nextTask,
   render,
   resetHarness,
   run,
@@ -19,6 +23,10 @@ import type { PermissionHandlerConfig, PermissionHandlerResult, PermissionStatus
 vi.mock("react-native", async () => (await import("../../test/harness")).reactNative);
 vi.mock("../engines/auto", async () => (await import("../../test/harness")).autoEngine);
 
+import { PermissionGate } from "../components/permission-gate";
+import { createTestingEngine } from "../engines/testing";
+import { createPermissionFlow } from "./permission-flow";
+import { subscribeToStatus } from "./shared-status";
 import { usePermissionHandler } from "./use-permission-handler";
 
 const prompts = {
@@ -140,7 +148,140 @@ describe("request()", () => {
   });
 });
 
+describe("a request whose answer got lost", () => {
+  const noAnswer = () => new Promise<never>(() => {});
+  const wait = (ms: number) => run(() => vi.advanceTimersByTimeAsync(ms));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it.each([
+    ["granted", "granted"],
+    ["denied", "denied"],
+    ["blocked", "blocked"],
+  ] as const)(
+    "is settled by a check after the dialog closed on Android (%s)",
+    async (status, state) => {
+      useAndroid(34);
+      const engine = createEngine();
+      engine.request.mockReturnValue(noAnswer());
+      const hook = mount({ ...prompts, permission: "camera", engine });
+      await settle();
+      const answer = hook.current.request();
+      await setAppState("background");
+      await wait(60_000);
+      engine.check.mockResolvedValue(status);
+      await setAppState("active");
+      expect(hook.current.state).toBe("requesting");
+
+      await wait(5_000);
+
+      expect(hook.current.state).toBe(state);
+      expect(await answer).toBe(status);
+    },
+  );
+
+  it("does not hide access that another component got", async () => {
+    const engine = createEngine();
+    engine.request.mockReturnValueOnce(noAnswer()).mockResolvedValue("granted");
+    const onGrant = vi.fn();
+    const first = mount({ ...prompts, permission: "camera", engine, onGrant });
+    const second = mount({ ...prompts, permission: "camera", engine });
+    await settle();
+    act(() => {
+      void first.current.request();
+    });
+    await wait(5_000);
+
+    await run(() => second.current.request());
+
+    expect(first.current.state).toBe("granted");
+    expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not hide access that a check finds", async () => {
+    const engine = createEngine();
+    engine.request.mockReturnValue(noAnswer());
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    await settle();
+    act(() => {
+      void hook.current.request();
+    });
+    engine.check.mockResolvedValue("granted");
+
+    expect(await run(() => hook.current.check())).toBe("granted");
+
+    expect(hook.current.state).toBe("granted");
+  });
+
+  it("does not block a later request()", async () => {
+    const engine = createEngine();
+    engine.request.mockReturnValueOnce(noAnswer()).mockResolvedValue("granted");
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    await settle();
+    act(() => {
+      void hook.current.request();
+    });
+    await wait(5_000);
+
+    expect(await run(() => hook.current.request())).toBe("granted");
+
+    expect(engine.request).toHaveBeenCalledTimes(2);
+    expect(hook.current.state).toBe("granted");
+  });
+
+  it("does not block a later check()", async () => {
+    const engine = createEngine();
+    engine.request.mockReturnValue(noAnswer());
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    await settle();
+    act(() => {
+      void hook.current.request();
+    });
+    await wait(5_000);
+
+    await run(() => hook.current.check());
+
+    expect(hook.current.state).toBe("prePrompt");
+  });
+});
+
 describe("onGrant", () => {
+  it("runs once when access becomes known before the answer arrives", async () => {
+    const answer = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.request.mockReturnValue(answer.promise);
+    const onGrant = vi.fn();
+    const hook = mount({ ...prompts, permission: "camera", engine, onGrant });
+    await settle();
+    act(() => {
+      void hook.current.request();
+    });
+    engine.check.mockResolvedValue("granted");
+    await run(() => hook.current.check());
+
+    await run(() => answer.resolve("granted"));
+
+    expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the first check() or request() when autoCheck is off", async () => {
+    const engine = createEngine();
+    engine.check.mockResolvedValue("granted");
+    const onGrant = vi.fn();
+    const hook = mount({ permission: "microphone", engine, autoCheck: false, onGrant });
+    const other = mount({ permission: "microphone", engine });
+    await settle();
+    await run(() => other.current.check());
+    expect(hook.current.state).toBe("granted");
+    expect(onGrant).not.toHaveBeenCalled();
+
+    await run(() => hook.current.check());
+
+    expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
   it("answers every request(), also when access already exists", async () => {
     const engine = createEngine();
     engine.check.mockResolvedValue("granted");
@@ -204,6 +345,69 @@ describe("a refusal in the system dialog", () => {
     });
     await run(() => old.current.request());
     expect(old.current.state).toBe("blockedPrompt");
+  });
+
+  it("opens no prompt on iOS after access that was known has expired", async () => {
+    const engine = createEngine();
+    engine.check.mockResolvedValue("granted");
+    const hook = mount({ ...prompts, permission: "location", engine });
+    await settle();
+    engine.check.mockResolvedValue("denied");
+    engine.request.mockResolvedValue("blocked");
+
+    await run(() => hook.current.request());
+
+    expect(hook.current.state).toBe("blocked");
+    expect(hook.seenStates()).not.toContain("blockedPrompt");
+  });
+
+  it("leads to Settings on iOS when the permission was refused outside the flow", async () => {
+    const engine = createEngine();
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    await settle();
+    engine.check.mockResolvedValue("blocked");
+    engine.request.mockResolvedValue("blocked");
+
+    await run(() => hook.current.request());
+
+    expect(hook.current.state).toBe("blockedPrompt");
+  });
+
+  it.each([true, false])(
+    "can be simulated with the testing engine (autoCheck: %s)",
+    async (autoCheck) => {
+      const engine = createTestingEngine({ camera: "denied" });
+      const hook = mount({ ...prompts, permission: "camera", engine, autoCheck });
+      await settle();
+      engine.setAnswer("camera", "blocked");
+
+      await run(() => hook.current.request());
+      expect(hook.current.state).toBe("blocked");
+
+      await run(() => hook.current.request());
+      expect(hook.current.state).toBe("blockedPrompt");
+    },
+  );
+
+  it("is not followed by a second dialog when a callback calls request()", async () => {
+    useAndroid();
+    const engine = createEngine();
+    engine.request.mockResolvedValue("denied");
+    const answers: PermissionStatus[] = [];
+    const hook = mount({
+      ...prompts,
+      permission: "camera",
+      engine,
+      onDeny: () => {
+        void hook.current.request().then((status) => answers.push(status));
+      },
+    });
+    await settle();
+
+    await run(() => hook.current.request());
+
+    expect(engine.request).toHaveBeenCalledTimes(1);
+    expect(answers).toEqual(["denied"]);
   });
 
   describe("on Android", () => {
@@ -387,6 +591,48 @@ describe("check()", () => {
     expect(reportedFailures()).toEqual([expect.stringMatching(/"camera".*check/)]);
   });
 
+  it("counts as failed when the engine does not answer within five seconds", async () => {
+    vi.useFakeTimers();
+    const engine = createEngine();
+    engine.check.mockReturnValue(new Promise(() => {}));
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    expect(hook.current.state).toBe("checking");
+
+    await run(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(hook.current.state).toBe("idle");
+    expect(reportedFailures()).toEqual([expect.stringMatching(/"camera".*check/)]);
+  });
+
+  it("does not take back access that was given while it was running", async () => {
+    const early = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.check.mockReturnValueOnce(early.promise);
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    const other = mount({ ...prompts, permission: "camera", engine, autoCheck: false });
+    await run(() => hook.current.request());
+    expect(hook.current.state).toBe("granted");
+
+    await run(() => early.resolve("denied"));
+
+    expect(hook.current.state).toBe("granted");
+    expect(other.current.state).toBe("granted");
+  });
+
+  it("changes nothing for other components after its component is gone", async () => {
+    const early = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.check.mockReturnValueOnce(early.promise);
+    const gone = mount({ ...prompts, permission: "camera", engine });
+    gone.unmount();
+    const other = mount({ ...prompts, permission: "camera", engine });
+    await run(() => other.current.request());
+
+    await run(() => early.resolve("denied"));
+
+    expect(other.current.state).toBe("granted");
+  });
+
   it("resolves with the dialog's answer when skipPrePrompt asks right away", async () => {
     const engine = createEngine();
     const hook = mount({ permission: "camera", engine, autoCheck: false, skipPrePrompt: true });
@@ -523,10 +769,12 @@ describe("recheckOnForeground", () => {
     act(() => {
       void hook.current.request();
     });
+    await settle();
+    engine.check.mockClear();
 
     await leaveAndReturn();
 
-    expect(engine.check).toHaveBeenCalledTimes(1);
+    expect(engine.check).not.toHaveBeenCalled();
     expect(hook.current.state).toBe("requesting");
     await run(() => answer.resolve("granted"));
     expect(hook.current.state).toBe("granted");
@@ -547,6 +795,30 @@ describe("recheckOnForeground", () => {
 });
 
 describe("callbacks", () => {
+  it("that throw do not break the flow, or other components", async () => {
+    const rejections = catchRejections();
+    const engine = createEngine();
+    const failure = new Error("Bug in the app");
+    const onGrant = vi.fn();
+    const asking = mount({ ...prompts, permission: "camera", engine, onGrant });
+    mount({
+      ...prompts,
+      permission: "camera",
+      engine,
+      onGrant: () => {
+        throw failure;
+      },
+    });
+    await settle();
+
+    expect(await run(() => asking.current.request())).toBe("granted");
+
+    expect(onGrant).toHaveBeenCalledTimes(1);
+    await nextTask();
+    rejections.restore();
+    expect(rejections.errors).toEqual([failure]);
+  });
+
   it("fire once per event in StrictMode", async () => {
     const engine = createEngine();
     const onGrant = vi.fn();
@@ -700,6 +972,25 @@ describe("components that use the same engine", () => {
     expect(other.current.state).toBe("prePrompt");
   });
 
+  it("hear about full access that came back after a limited selection", async () => {
+    const engine = createEngine();
+    const onGrant = vi.fn();
+    const first = mount({ ...prompts, permission: "photos", engine });
+    const second = mount({ ...prompts, permission: "photos", engine, onGrant });
+    await settle();
+    await run(() => second.current.request());
+    engine.check.mockResolvedValue("limited");
+    await run(() => first.current.check());
+    expect(second.current.state).toBe("limited");
+    expect(onGrant).toHaveBeenCalledTimes(1);
+
+    engine.check.mockResolvedValue("granted");
+    await run(() => first.current.check());
+
+    expect(second.current.state).toBe("granted");
+    expect(onGrant).toHaveBeenCalledTimes(2);
+  });
+
   it("do not pile a blocked prompt on a refusal made elsewhere", async () => {
     const engine = createEngine();
     engine.request.mockResolvedValue("blocked");
@@ -753,6 +1044,51 @@ describe("components that use the same engine", () => {
 
     await run(() => answers.microphone.resolve("granted"));
     expect([camera.current.state, microphone.current.state]).toEqual(["granted", "granted"]);
+  });
+
+  it.each(["reset", "unmount"] as const)(
+    "drop a dialog that still waits for its turn after %s",
+    async (end) => {
+      const camera = deferred<PermissionStatus>();
+      const engine = createEngine();
+      engine.request.mockReturnValueOnce(camera.promise);
+      const first = mount({ permission: "camera", engine, autoCheck: false });
+      const second = mount({ permission: "microphone", engine, autoCheck: false });
+      let isSettled = false;
+      await run(() => {
+        void first.current.request();
+        void second.current.request().then(() => {
+          isSettled = true;
+        });
+      });
+
+      if (end === "reset") act(() => second.current.reset());
+      else second.unmount();
+      await run(() => camera.resolve("granted"));
+
+      expect(engine.request.mock.calls).toEqual([["camera"]]);
+      expect(isSettled).toBe(true);
+    },
+  );
+
+  it("keep a dialog in line while one of them still waits for it", async () => {
+    const camera = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.request.mockReturnValueOnce(camera.promise);
+    const first = mount({ permission: "camera", engine, autoCheck: false });
+    const second = mount({ permission: "microphone", engine, autoCheck: false });
+    const third = mount({ permission: "microphone", engine, autoCheck: false });
+    await run(() => {
+      void first.current.request();
+      void second.current.request();
+      void third.current.request();
+    });
+
+    second.unmount();
+    await run(() => camera.resolve("granted"));
+
+    expect(engine.request.mock.calls).toEqual([["camera"], ["microphone"]]);
+    expect(third.current.state).toBe("granted");
   });
 
   it("are not held up by a request that never answers", async () => {
@@ -819,6 +1155,71 @@ describe("requestTimeout", () => {
     expect(hook.current.state).toBe("blockedPrompt");
   });
 
+  it.each([1_000, 5_000, 20_000])(
+    "after %i ms is not followed by a second request when onTimeout calls request()",
+    async (requestTimeout) => {
+      const engine = createEngine();
+      engine.request.mockReturnValue(new Promise(() => {}));
+      const again = vi.fn();
+      const hook: { current?: PermissionHandlerResult } = {};
+      const mounted = mount({
+        ...prompts,
+        permission: "camera",
+        engine,
+        requestTimeout,
+        onTimeout: () => {
+          void hook.current?.request().then(again);
+        },
+      });
+      hook.current = mounted.current;
+      await settle();
+
+      await run(async () => {
+        void mounted.current.request();
+        await vi.advanceTimersByTimeAsync(requestTimeout);
+      });
+
+      expect(engine.request).toHaveBeenCalledTimes(1);
+      expect(again).toHaveBeenCalledWith("blocked");
+      expect(mounted.current.state).toBe("blockedPrompt");
+    },
+  );
+
+  it("finds access that exists although nothing answered", async () => {
+    const engine = createEngine();
+    engine.request.mockReturnValue(new Promise(() => {}));
+    const onTimeout = vi.fn();
+    const hook = mount({ ...prompts, permission: "camera", engine, onTimeout });
+    await settle();
+    engine.check.mockResolvedValue("granted");
+
+    await run(async () => {
+      void hook.current.request();
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(hook.current.state).toBe("granted");
+    expect(onTimeout).not.toHaveBeenCalled();
+  });
+
+  it("is remembered as a request without a dialog", async () => {
+    const engine = createEngine();
+    engine.check.mockResolvedValue("blocked");
+    engine.request.mockReturnValue(new Promise(() => {}));
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    await settle();
+    expect(hook.current.state).toBe("prePrompt");
+    await run(async () => {
+      void hook.current.request();
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    act(() => hook.current.dismissBlocked());
+
+    await run(() => hook.current.check());
+
+    expect(hook.current.state).toBe("blockedPrompt");
+  });
+
   it("accepts a grant that arrives late", async () => {
     const answer = deferred<PermissionStatus>();
     const engine = createEngine();
@@ -836,6 +1237,24 @@ describe("requestTimeout", () => {
 
     expect(hook.current.state).toBe("granted");
     expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the dialog again after a grant that arrived late", async () => {
+    const answer = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.request.mockReturnValue(answer.promise);
+    const hook = mount({ ...prompts, permission: "camera", engine });
+    await settle();
+    await run(async () => {
+      void hook.current.request();
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    await run(() => answer.resolve("granted"));
+
+    engine.check.mockResolvedValue("blocked");
+    await run(() => hook.current.check());
+
+    expect(hook.current.state).toBe("prePrompt");
   });
 
   it("ignores an outdated refusal that arrives after access was given in Settings", async () => {
@@ -879,6 +1298,105 @@ describe("a changed permission prop", () => {
     await run(() => answer.resolve("blocked"));
     expect(hook.current.state).toBe("limited");
     expect(hook.current.nativeStatus).toBe("limited");
+  });
+});
+
+describe("a changed engine prop", () => {
+  it("keeps the answer of the old engine away from components of the new one", async () => {
+    const answer = deferred<PermissionStatus>();
+    const before = createEngine();
+    before.request.mockReturnValue(answer.promise);
+    const after = createEngine();
+    const other = mount({ ...prompts, permission: "camera", engine: after });
+    const hook = mount({ ...prompts, permission: "camera", engine: before });
+    await settle();
+    act(() => {
+      void hook.current.request();
+    });
+
+    hook.update({ ...prompts, permission: "camera", engine: after });
+    await run(() => answer.resolve("granted"));
+
+    expect(hook.current.state).toBe("granted");
+    expect(other.current.state).toBe("prePrompt");
+  });
+});
+
+describe("a component that is hidden and shown again", () => {
+  const hidden = async (flow: ReturnType<typeof createPermissionFlow>, action: () => void) => {
+    flow.disconnect();
+    action();
+    await settle();
+  };
+
+  it("follows the real status after a dialog was open", async () => {
+    const answer = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.request.mockReturnValue(answer.promise);
+    const flow = createPermissionFlow("camera", () => ({ engine }));
+    await flow.check();
+    void flow.request();
+    await hidden(flow, () => answer.resolve("granted"));
+    engine.check.mockResolvedValue("granted");
+
+    await flow.check();
+
+    expect(flow.getSnapshot().state).toBe("granted");
+  });
+
+  it("gets the answer of a dialog that stayed open", async () => {
+    const answer = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.request.mockReturnValue(answer.promise);
+    const onGrant = vi.fn();
+    const flow = createPermissionFlow("camera", () => ({ engine, onGrant }));
+    subscribeToStatus(engine, "camera", flow.sync);
+    await flow.check();
+    void flow.request();
+    await settle();
+    flow.disconnect();
+    await flow.check();
+    expect(flow.getSnapshot().state).toBe("prePrompt");
+
+    await run(() => answer.resolve("granted"));
+
+    expect(flow.getSnapshot().state).toBe("granted");
+    expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Settings again after Settings was open", async () => {
+    const engine = createEngine();
+    engine.check.mockResolvedValue("blocked");
+    const flow = createPermissionFlow("camera", () => ({ engine }));
+    await flow.check();
+    await flow.openSettings();
+    expect(flow.getSnapshot().state).toBe("openingSettings");
+    await hidden(flow, () => {});
+
+    await flow.check();
+
+    expect(flow.getSnapshot().state).toBe("blockedPrompt");
+  });
+
+  it.skipIf(!hasActivity)("shows what the permission protects, inside <Activity>", async () => {
+    const answer = deferred<PermissionStatus>();
+    const engine = createEngine();
+    engine.request.mockReturnValue(answer.promise);
+    const { root, hide, show } = mountInActivity(
+      createElement(PermissionGate, { ...prompts, engine, permission: "camera" }, "CHILDREN"),
+    );
+    await settle();
+    act(() => {
+      void root.root.findAllByProps({ accessibilityRole: "button" })[0]?.props.onPress();
+    });
+    await hide();
+    await run(() => answer.resolve("granted"));
+    engine.check.mockResolvedValue("granted");
+
+    await show();
+    await settle();
+
+    expect(root.toJSON()).toBe("CHILDREN");
   });
 });
 
