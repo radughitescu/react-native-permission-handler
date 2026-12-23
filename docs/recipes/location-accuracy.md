@@ -1,132 +1,94 @@
-# Recipe: precise vs approximate location UI
+# Recipe: precise or approximate location
 
-**Problem.** Your delivery-tracking app shows "You are 500m from the courier" and a pin on a
-live map. On iOS 14+, the user can grant *Precise Location* or *Approximate Location* —
-approximate is rounded to a region a few kilometers wide. The UI keeps rendering a confident pin
-and an ETA, both silently wrong by city blocks. Nothing in `state` or `isGranted` tells you which
-accuracy level you're running on.
+**Problem.** The user can give your app an approximate location instead of the precise one, on iOS 14
+and later and on Android 12 and later. The permission is `granted` in both cases. A pin on the map
+then looks exact, but it can be off by several kilometers.
 
-**Solution.** After the location permission resolves `granted`, read
-`result.metadata.locationAccuracy`. When it's `"reduced"`, swap the precise map for a
-neighborhood-level view, label the ETA as approximate, and offer a Settings deep-link so the user
-can upgrade to precise. The Expo engine captures this value automatically on every
-`check`/`request`, so there's no extra native round-trip to make.
+**Solution.** Read `metadata.locationAccuracy`. When it is `"reduced"`, show the area instead of a
+pin, and offer the way to Settings.
 
 ## What you'll use
 
-- [`usePermissionHandler`](../api/use-permission-handler.md) — `metadata` field on the result
-- [`PermissionMetadata`](../api/types.md#permissionmetadata) — shape of `locationAccuracy`
-- [Engines reference](../api/engines.md) — which engine populates what
-- `recheckOnForeground: true` so the UI recovers when the user toggles accuracy in Settings
+- [`usePermissionHandler`](../api/use-permission-handler.md) and its `metadata`
+- [`expo-location`](https://docs.expo.dev/versions/latest/sdk/location/), on iOS from Expo SDK 55
+- `recheckOnForeground`, to notice when the user changes the accuracy in Settings
 
 ## Code
 
 ```tsx
-import React from "react";
 import { Button, Text, View } from "react-native";
-import { usePermissionHandler } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
+import {
+  DefaultBlockedPrompt,
+  DefaultPrePrompt,
+  usePermissionHandler,
+} from "react-native-permission-handler";
 
-export function DeliveryTracker() {
+export function DeliveryMap() {
   const location = usePermissionHandler({
-    permission: Permissions.LOCATION_WHEN_IN_USE,
+    permission: "locationForeground",
     recheckOnForeground: true,
-    prePrompt: {
-      title: "Track your delivery",
-      message: "We use your location to show how far away the courier is.",
-    },
-    blockedPrompt: {
-      title: "Location blocked",
-      message: "Enable location access in Settings to track your delivery.",
-    },
   });
 
-  if (!location.isGranted) return null;
-
-  const isReduced = location.metadata.locationAccuracy === "reduced";
-
-  if (isReduced) {
+  if (!location.isGranted) {
     return (
       <View>
-        <NeighborhoodMap />
-        <Text>Delivery ETA: approximate (precise location off)</Text>
-        <Button
-          title="Switch to Precise Location"
-          onPress={location.openSettings}
+        <Text>Your order is on its way.</Text>
+        <DefaultPrePrompt
+          visible={location.state === "prePrompt"}
+          title="Track your delivery"
+          message="Your location shows how far away the courier is."
+          onConfirm={location.request}
+          onCancel={location.dismiss}
+        />
+        <DefaultBlockedPrompt
+          visible={location.state === "blockedPrompt"}
+          title="Location is off"
+          message="You can turn on location access in Settings."
+          onOpenSettings={location.openSettings}
+          onDismiss={location.dismissBlocked}
         />
       </View>
     );
   }
 
-  return (
-    <View>
-      <PreciseMap />
-      <Text>Delivery ETA: 12 min</Text>
-    </View>
-  );
-}
+  if (location.metadata.locationAccuracy === "reduced") {
+    return (
+      <View>
+        <AreaMap />
+        <Text>The distance is approximate, because precise location is off.</Text>
+        <Button title="Open Settings" onPress={location.openSettings} />
+      </View>
+    );
+  }
 
-function PreciseMap() {
-  return <Text>Precise map with live courier pin</Text>;
-}
-
-function NeighborhoodMap() {
-  return <Text>Region overview</Text>;
+  return <CourierMap />;
 }
 ```
 
-## Pair it with `recheckOnForeground`
+## When the value is missing
 
-Accuracy can change while your app is backgrounded — the user can open Settings, flip *Precise
-Location* off, and return. Core Location will update `accuracyAuthorization` on the next app
-activation, but your hook won't notice unless you opt in to a foreground re-check. With
-`recheckOnForeground: true`, the library calls `check()` on every `background → active`
-transition and the new `metadata.locationAccuracy` value flows through on the same render. See
-[re-check on foreground](./recheck-on-foreground.md) for the full semantics.
+`locationAccuracy` is `undefined` before the first answer, with older versions of `expo-location`,
+and with `react-native-permissions`. Compare with `"reduced"`, as above, so that a missing value
+counts as precise.
 
-## Reading metadata at the right time
+## With `react-native-permissions` on Android
 
-`metadata.locationAccuracy` is `undefined` until at least one location permission call has
-resolved. Guard on `isGranted` (or `state === "granted"`) before branching on it. On first mount,
-before the initial `check()` completes, the field is not yet populated — treat "undefined" as
-"unknown, assume precise and reconcile on the next render".
+`Permissions.LOCATION_WHEN_IN_USE` is the precise permission on Android. A user who chooses
+"Approximate" refuses it, and the state becomes `blocked`. If an approximate location is good enough
+for your feature, ask for that one instead:
 
-## Upgrading reduced → precise
+```ts
+import { Platform } from "react-native";
+import { Permissions } from "react-native-permission-handler/rnp";
 
-There is no runtime API in this library to re-prompt for precise accuracy; the only user-visible
-path is Settings, which is what `openSettings()` opens. Apple does provide a HIG-endorsed pattern
-for asking for a one-shot session-scoped upgrade
-(`CLLocationManager.requestTemporaryFullAccuracyAuthorization(withPurposeKey:)`), which shows a
-system sheet and lasts until the app is backgrounded. It requires
-`NSLocationTemporaryUsageDescriptionDictionary` in `Info.plist` with a purpose key that matches
-the string you pass at runtime — if the Info.plist entry is missing the call silently no-ops.
-This API is not currently exposed through the library's engine interface; if you need it today,
-call it directly through your Expo or native module. See Apple's
-[temporary full-accuracy authorization docs](https://developer.apple.com/documentation/corelocation/requesting-authorization-to-use-location-services#Request-temporary-access-to-accurate-location)
-for the full pattern.
-
-## Non-Expo engines
-
-**Important:** `metadata.locationAccuracy` is populated only by the Expo engine (`createExpoEngine`
-with Expo SDK 55+). The `react-native-permissions` engine does not currently expose Core
-Location's accuracy authorization level through a JS binding, so `metadata.locationAccuracy` will
-be `undefined` even after a successful grant. If you're on the RNP engine and need accuracy, read
-it directly from `Geolocation.getCurrentPosition` (the `accuracy` field on the result), or
-contribute the binding upstream.
-
-## Android note
-
-On Android, there is no equivalent of iOS *reduced accuracy* at the permission level —
-`ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` are separate permissions, not two authorization
-levels on the same permission. `metadata.locationAccuracy` will be `undefined` on Android; don't
-gate Android UX on it. If you need to distinguish fine vs coarse on Android, request
-`ACCESS_FINE_LOCATION` explicitly and check for `granted`.
+const permission = Platform.select({
+  android: Permissions.ANDROID.ACCESS_COARSE_LOCATION,
+  default: Permissions.LOCATION_WHEN_IN_USE,
+});
+```
 
 ## See also
 
-- [Limited photo access + upgrade](./limited-photo-upgrade.md) — parallel pattern: detect a
-  restricted grant, render a reduced UI, offer an upgrade path.
-- [Re-check on foreground](./recheck-on-foreground.md) — why `recheckOnForeground: true` is
-  essential when your UI depends on authorization metadata.
-- [Background location](./background-location.md) — if you also need `LOCATION_BACKGROUND`, the
-  accuracy field still applies.
+- [Background location](./background-location.md)
+- [Permission changes outside the app](./recheck-on-foreground.md)
+- [`PermissionMetadata`](../api/types.md#permissionmetadata)

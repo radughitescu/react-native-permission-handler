@@ -1,117 +1,201 @@
 # `usePermissionHandler`
 
-The primary hook. Owns the full permission lifecycle for a single permission: initial check,
-pre-prompt, system dialog, blocked recovery, settings redirect, and foreground re-check after
-Settings return.
-
-```tsx
-import { usePermissionHandler } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
-```
-
-## Signature
+State and actions for one permission. The hook checks the permission, asks for it, follows the
+user to Settings and back, and reports the result. It never renders anything by itself.
 
 ```ts
+import { usePermissionHandler } from "react-native-permission-handler";
+
 function usePermissionHandler(config: PermissionHandlerConfig): PermissionHandlerResult;
+```
+
+## Example
+
+```tsx
+import { Button, Text, View } from "react-native";
+import {
+  DefaultBlockedPrompt,
+  DefaultPrePrompt,
+  usePermissionHandler,
+} from "react-native-permission-handler";
+
+const prePrompt = {
+  title: "Scan QR codes",
+  message: "The camera is used to read QR codes.",
+};
+const blockedPrompt = {
+  title: "Camera is off",
+  message: "You can turn on camera access in Settings.",
+};
+
+export function QRScannerScreen() {
+  const camera = usePermissionHandler({ permission: "camera", autoCheck: false });
+
+  if (camera.isGranted) return <QRScanner />;
+  if (camera.isUnavailable) return <Text>This device has no camera.</Text>;
+
+  return (
+    <View>
+      <Button title="Scan a QR code" onPress={camera.check} />
+      <DefaultPrePrompt
+        {...prePrompt}
+        visible={camera.state === "prePrompt"}
+        onConfirm={camera.request}
+        onCancel={camera.dismiss}
+      />
+      <DefaultBlockedPrompt
+        {...blockedPrompt}
+        visible={camera.state === "blockedPrompt"}
+        onOpenSettings={camera.openSettings}
+        onDismiss={camera.dismissBlocked}
+      />
+    </View>
+  );
+}
 ```
 
 ## `PermissionHandlerConfig`
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `permission` | `string` | Engine-specific permission identifier. Use `Permissions.*` for the RNP engine or a plain key like `"camera"` for Expo. |
-| `engine` | `PermissionEngine` | Optional. Overrides the global default and RNP fallback for this hook only. |
-| `prePrompt` | `PrePromptConfig` | Optional since v0.7.0. Title/message for the default pre-prompt modal. Omit when you render your own UI from `state === "prePrompt"`. |
-| `blockedPrompt` | `BlockedPromptConfig` | Optional since v0.7.0. Title/message for the default blocked modal. Omit when rendering your own. |
-| `autoCheck` | `boolean` | Default `true`. When `false`, nothing happens until you call `check()`. |
-| `recheckOnForeground` | `boolean` | Default `false`. When `true`, re-checks the permission on every `background → active` AppState transition, not only after `openSettings()`. Useful when users may toggle permissions in system Settings without going through your blocked-prompt flow. The Settings-return recheck still takes precedence when it applies. |
-| `requestTimeout` | `number` | Request timeout in ms. On Android 16 (API 36+) a 5 s default is applied automatically — set an explicit value to override. |
-| `onTimeout` | `() => void` | Fires when the request hits `requestTimeout`. The hook transitions to `blockedPrompt`. |
-| `skipPrePrompt` | `boolean \| "android"` | Skip the pre-prompt and jump straight from `checking` to `requesting` on denied status. `"android"` is the safe choice — Android allows two dialog attempts; iOS is one-shot. See [voice-note recipe](../recipes/voice-note-composer.md). |
-| `renderPrePrompt` | `(props) => ReactNode` | Optional render function for the `prePrompt` state. When provided, the hook result's `ui` field renders its output while `state === "prePrompt"`. Lets imperative flows (KYC camera, inline composer) get render-prop ergonomics without wrapping in `PermissionGate`. Requires `prePrompt` config to actually emit. Receives `{ config, onConfirm, onCancel }`. |
-| `renderBlockedPrompt` | `(props) => ReactNode` | Optional render function for the `blockedPrompt` state. Analogous to `renderPrePrompt`, applied when `state === "blockedPrompt"`. Requires `blockedPrompt` config. Receives `{ config, onOpenSettings, onDismiss }`. |
-| `debug` | `boolean \| (msg: string) => void` | `true` logs state transitions to `console.log`. Pass a function to route logs to your own logger (Sentry, Logger, etc.). |
-| `onGrant` | `() => void` | Fires on transitions into `granted` **or** `limited`. `isGranted` is also `true` for both. |
-| `onDeny` | `() => void` | Fires on pre-prompt dismiss, blocked-prompt dismiss, or denied system dialog. |
-| `onBlock` | `() => void` | Fires when the system dialog returns `blocked`. |
-| `onSettingsReturn` | `(granted: boolean) => void` | Fires after the app returns from Settings and re-checks. `granted` is `true` for both `granted` and `limited`. |
+| `permission` | `string` | The name that your [engine](./engines.md) uses: `"camera"` for Expo modules, `Permissions.CAMERA` from `/rnp` for `react-native-permissions`. A new value starts a new flow. |
+| `engine` | `PermissionEngine` | The engine for this hook. Default: see [which engine is used](./engines.md#which-engine-is-used). |
+| `autoCheck` | `boolean` | Default `true`: checks when the component mounts. With `false`, nothing happens until you call `check()` or `request()`. |
+| `recheckOnForeground` | `boolean` | Default `false`. With `true`, the hook checks again each time the app returns to the foreground. See the [recipe](../recipes/recheck-on-foreground.md). |
+| `skipPrePrompt` | `boolean \| "android"` | Default `false`. When `check()` finds that the dialog can be shown, it opens the dialog at once instead of moving to `prePrompt`. `"android"` does so on Android only. |
+| `requestTimeout` | `number` | Milliseconds after which an unanswered request counts as blocked. Only time in the foreground counts, so an open dialog never times out. Default: 5000 on Android 16 and later, otherwise none. `0` turns it off. |
+| `onTimeout` | `() => void` | Called when `requestTimeout` ends a request. The state is then `blockedPrompt`. |
+| `renderPrePrompt` | `({ config, onConfirm, onCancel }) => ReactNode` | Fills [`ui`](#rendering-through-ui) while the state is `prePrompt`. Needs `prePrompt`. |
+| `renderBlockedPrompt` | `({ config, onOpenSettings, onDismiss }) => ReactNode` | Fills `ui` while the state is `blockedPrompt`. Needs `blockedPrompt`. |
+| `prePrompt` | `PrePromptConfig` | The texts passed to `renderPrePrompt`. |
+| `blockedPrompt` | `BlockedPromptConfig` | The texts passed to `renderBlockedPrompt`. |
+| `debug` | `boolean \| (message: string) => void` | `true` logs every state change with `console.log`. A function receives the messages instead. |
+| `onGrant` | `() => void` | See [callbacks](#callbacks). |
+| `onDeny` | `() => void` | |
+| `onBlock` | `() => void` | |
+| `onSettingsReturn` | `(granted: boolean) => void` | |
 
 ## `PermissionHandlerResult`
 
+### State
+
 | Field | Type | Description |
 |-------|------|-------------|
-| `state` | `PermissionFlowState` | The current state machine state. See [types.md](./types.md) for the full list. |
-| `nativeStatus` | `PermissionStatus \| null` | The raw status from the last engine call. |
-| `isGranted` | `boolean` | `true` for `granted` **and** `limited` states (backward compatible). |
-| `isLimited` | `boolean` | `true` only for the `limited` state — use this to detect iOS 14+ partial photo access. |
-| `isDenied` | `boolean` | `true` for the `denied` state. |
-| `isBlocked` | `boolean` | `true` for `blocked`, `blockedPrompt`, or `openingSettings`. |
-| `isChecking` | `boolean` | `true` for `checking` or `recheckingAfterSettings`. |
-| `isUnavailable` | `boolean` | Terminal state — device doesn't support this feature. |
-| `request()` | `() => void` | Confirm the pre-prompt and fire the system dialog. |
-| `check()` | `() => void` | Manually re-check status through the engine. |
-| `dismiss()` | `() => void` | Dismiss the pre-prompt ("Not Now"). |
-| `dismissBlocked()` | `() => void` | Dismiss the blocked prompt — useful for non-critical permissions. |
-| `openSettings()` | `() => void` | Open the app settings screen. On iOS, the hook automatically passes its `permission` string to the engine so the engine can deep-link into the per-permission Settings sub-page (best effort — see [engines reference](./engines.md#ios-settings-deep-linking)). Falls back to generic Settings if the deep-link fails or the permission has no dedicated sub-page. The hook re-checks automatically on return. |
-| `reset()` | `() => void` | Reset to `idle`. Cancels any in-flight work via a generation counter. |
-| `requestFullAccess()` | `() => Promise<PermissionStatus>` | Upgrade from `limited` to `granted` via `engine.requestFullAccess()`, then re-checks and updates the hook state. Supported on the RNP engine for photos (`react-native-permissions` >= 5.5.1) and contacts (>= 5.6.0), on the Expo engine when `expo-media-library` or `expo-contacts` is installed, and on the testing engine. Throws if the resolved engine does not implement `requestFullAccess`. See [limited-photo recipe](../recipes/limited-photo-upgrade.md) and [limited-contacts recipe](../recipes/limited-contacts.md). |
-| `refresh()` | `() => Promise<PermissionStatus>` | Force a fresh `engine.request()` bypassing `check()`. Use when the native status reports `granted` but the permission is functionally broken (e.g. iOS 18 camera/photo corrupted-grant after a system update). From terminal states (`granted`, `limited`, `denied`, `blocked`, `unavailable`) transitions to `requesting` and re-runs the native dialog. From non-terminal states it's a no-op that returns the current native status unchanged. |
-| `ui` | `ReactNode \| null` | Computed render-prop output for the current state. Returns the value of `config.renderPrePrompt` while `state === "prePrompt"`, or `config.renderBlockedPrompt` while `state === "blockedPrompt"`. `null` when neither applies. Use this to get render-prop ergonomics from the bare hook without wrapping in `PermissionGate`: `<View>{camera.ui}{restOfScreen}</View>`. |
-| `metadata` | `PermissionMetadata` | Engine-specific metadata snapshot from the most recent `check`/`request`/`refresh`. Always present (empty object when the engine has nothing to report). Currently only the Expo engine populates a field: `metadata.locationAccuracy` is `"full"` or `"reduced"` on iOS 14+ after a location permission call via Expo SDK 55+ (`expo-location`'s `ios.accuracy` field). New fields are added only when a concrete engine + use case justifies them — see [`PermissionMetadata`](./types.md#permissionmetadata). |
+| `state` | `PermissionFlowState` | The state of the flow. See the [list of states](./types.md#permissionflowstate). |
+| `nativeStatus` | `PermissionStatus \| null` | The last status that the engine reported. |
+| `isGranted` | `boolean` | `true` for `granted` and `limited`. |
+| `isLimited` | `boolean` | `true` for `limited` only: the user shared a part of the photos or contacts. |
+| `isDenied` | `boolean` | `true` for `denied`: a prompt was dismissed, or the dialog was refused and can be shown again. |
+| `isBlocked` | `boolean` | `true` for `blocked`, `blockedPrompt`, and `openingSettings`. |
+| `isChecking` | `boolean` | `true` for `checking` and `recheckingAfterSettings`. |
+| `isUnavailable` | `boolean` | `true` when the device does not have the feature, or the engine cannot reach it. |
+| `metadata` | `PermissionMetadata` | Extra facts from the engine. See [`PermissionMetadata`](./types.md#permissionmetadata). |
+| `ui` | `ReactNode` | The output of `renderPrePrompt` or `renderBlockedPrompt`, or `null`. |
 
-## Minimal example
+### Actions
+
+| Function | Description |
+|----------|-------------|
+| `check()` | Reads the status. Moves to `prePrompt` when the dialog can be shown, and to `blockedPrompt` when only Settings can help. Resolves with the status. |
+| `request()` | Opens the system dialog, from any state. Resolves with the final status. Further calls while the dialog is open get the same answer. |
+| `dismiss()` | Closes the pre-prompt. The state becomes `denied`, and the dialog can still be shown later. |
+| `openSettings()` | Opens the settings page of your app, and checks the status when the user returns. For `"notifications"`, the `react-native-permissions` engine opens the notification settings where the system supports it. |
+| `dismissBlocked()` | Closes the blocked prompt. The state becomes `denied`. |
+| `requestFullAccess()` | For `limited` access: opens the system picker in which the user changes the shared photos or contacts, then reads the status again and resolves with it. See [limited photos](../recipes/limited-photo-upgrade.md) and [limited contacts](../recipes/limited-contacts.md). Throws when the engine does not support it. |
+| `reset()` | Returns to `idle`. Answers that are still on their way are ignored. |
+| `refresh()` | Like `request()`, but does nothing while a prompt or a dialog is open. Prefer `request()`. |
+
+The functions keep their identity between renders.
+
+## After a refusal
+
+A refusal in the system dialog never opens another prompt by itself, because
+[Apple and Google advise against it](../guides/app-review.md). What happens next depends on the
+platform:
+
+- **iOS:** the state is `blocked`. The dialog does not appear again, so the next `check()` or
+  `request()` moves to `blockedPrompt`.
+- **Android, first refusal:** the state is `denied`. The next `check()` moves to `prePrompt`, and
+  the next `request()` opens the dialog again.
+- **Android, second refusal:** the state is `blocked`. The next `request()` moves to
+  `blockedPrompt`.
+
+When a request ends in `blocked` without a dialog, the state is `blockedPrompt` right away, so the
+tap of the user leads somewhere. Android does not say whether a dialog appeared, so an answer
+within one second counts as "no dialog".
+
+**Gotcha:** on Android, a check cannot tell whether the dialog still appears. A user who has refused
+for good can therefore see the pre-prompt first, and the prompt for Settings after "Continue":
+
+- **`react-native-permissions`** always answers `denied`, so `check()` leads to the pre-prompt every
+  time.
+- **Expo modules** answer `blocked` even when the user has only closed the dialog. `check()` leads to
+  the pre-prompt until the answers to `request()` have shown that no dialog appears, and to the
+  prompt for Settings after that. The library forgets this when the user comes back from
+  `openSettings()` and when the app restarts.
+
+## Callbacks
+
+| Callback | When it runs |
+|----------|--------------|
+| `onGrant` | A `request()` or `refresh()` ended with access, or access is new: found by a check, given in Settings, or given to another component. A check that finds the same access again does not call it. |
+| `onDeny` | The user dismissed a prompt, or refused in the dialog and can be asked again. |
+| `onBlock` | A request ended in `blocked`. |
+| `onSettingsReturn` | The user returned from the Settings page that `openSettings()` opened, and the status was read again. The argument is `true` with full or limited access. |
+
+**Gotcha:** iOS can restart your app when the user changes a permission in Settings. The hook then
+starts from the beginning and finds the new status, but `onSettingsReturn` does not run.
+
+## Asking without a pre-prompt
+
+`request()` opens the dialog directly. This fits a button that already makes the reason clear:
 
 ```tsx
-import { usePermissionHandler } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
+const microphone = usePermissionHandler({ permission: "microphone", autoCheck: false });
 
-export function QRScannerScreen() {
-  const camera = usePermissionHandler({
-    permission: Permissions.CAMERA,
-    prePrompt: { title: "Camera access", message: "We need your camera to scan QR codes." },
-    blockedPrompt: { title: "Camera blocked", message: "Enable camera in Settings to continue." },
-    onGrant: () => analytics.track("camera_granted"),
-  });
-
-  if (camera.isChecking) return <Spinner />;
-  if (camera.isGranted) return <Scanner />;
-  if (camera.isUnavailable) return <Text>Camera not available on this device.</Text>;
-  return null; // default pre-prompt / blocked-prompt modals render on top
+async function startRecording() {
+  const status = await microphone.request();
+  if (status === "granted") recorder.start();
 }
 ```
 
-## Custom UI (no default modals)
+Render something for the `blockedPrompt` state as well. Otherwise the button does nothing once
+the dialog no longer appears.
 
-When you render your own prompts, omit `prePrompt` and `blockedPrompt` and branch on `state`:
+## Rendering through `ui`
 
-```tsx
-const mic = usePermissionHandler({ permission: Permissions.MICROPHONE });
-
-if (mic.state === "prePrompt") {
-  return <MyPrePrompt onAllow={mic.request} onSkip={mic.dismiss} />;
-}
-if (mic.state === "blockedPrompt") {
-  return <MyBlockedPrompt onSettings={mic.openSettings} onDismiss={mic.dismissBlocked} />;
-}
-```
-
-## Manual flow with `autoCheck: false`
-
-Useful for "press a button to request" composer flows:
+With render functions in the config, `ui` holds what to show for the current state. Place it next
+to the rest of the screen:
 
 ```tsx
-const location = usePermissionHandler({
-  permission: Permissions.LOCATION_WHEN_IN_USE,
+const camera = usePermissionHandler({
+  permission: "camera",
   autoCheck: false,
+  blockedPrompt: {
+    title: "Camera is off",
+    message: "You can turn on camera access in Settings.",
+  },
+  renderBlockedPrompt: ({ config, onOpenSettings, onDismiss }) => (
+    <Banner title={config.title} text={config.message} onPress={onOpenSettings} onClose={onDismiss} />
+  ),
 });
 
-<Button title="Share location" onPress={location.check} />;
+return (
+  <View>
+    <Button title="Take a photo" onPress={camera.request} />
+    {camera.ui}
+  </View>
+);
 ```
 
-## Notes
+## Several components, one permission
 
-- `onGrant` fires for both `granted` and `limited`. If you care about the distinction, check
-  `isLimited` inside the callback or branch on `state`.
-- The hook uses an internal generation counter, so `reset()` is always safe to call during
-  in-flight requests.
-- For the upgrade-from-limited flow, see [limited-photo-upgrade.md](../recipes/limited-photo-upgrade.md).
+Hooks that use the same engine and the same permission share what they learn: a grant in one
+component updates the others. Only one system dialog is open at a time. Requests for other
+permissions wait for their turn.
+
+## See also
+
+- [`PermissionGate`](./permission-gate.md), when the whole screen depends on the permission
+- [`useMultiplePermissions`](./use-multiple-permissions.md), for more than one permission
+- [Testing](../recipes/testing-with-testing-engine.md)

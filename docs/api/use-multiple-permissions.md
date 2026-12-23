@@ -1,124 +1,164 @@
 # `useMultiplePermissions`
 
-Orchestrate several permissions at once. Two strategies:
-
-- **`sequential`** — ask one permission at a time, stop on first denial or block. Ideal for
-  onboarding walls where the user should deal with one decision at a time.
-- **`parallel`** — check all permissions together, then start prompting each ungranted one
-  independently. Ideal for settings screens where permissions are shown as a list.
-
-```tsx
-import { useMultiplePermissions } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
-```
-
-## Signature
+Asks for several permissions, one prompt at a time. Use it when a feature needs all of them, such
+as a video call with camera and microphone. For independent features, use one
+[`usePermissionHandler`](./use-permission-handler.md) each, and ask when the user gets there.
 
 ```ts
+import { useMultiplePermissions } from "react-native-permission-handler";
+
 function useMultiplePermissions(config: MultiplePermissionsConfig): MultiplePermissionsResult;
 ```
+
+## Example
+
+```tsx
+import { Button, View } from "react-native";
+import {
+  DefaultBlockedPrompt,
+  DefaultPrePrompt,
+  type MultiPermissionEntry,
+  type MultiPermissionHandler,
+  useMultiplePermissions,
+} from "react-native-permission-handler";
+
+const permissions = [
+  {
+    permission: "camera",
+    prePrompt: {
+      title: "Your video",
+      message: "The camera shows you to the others in the call.",
+    },
+    blockedPrompt: {
+      title: "Camera is off",
+      message: "You can turn on camera access in Settings.",
+    },
+  },
+  {
+    permission: "microphone",
+    prePrompt: {
+      title: "Your voice",
+      message: "The microphone lets the others hear you.",
+    },
+    blockedPrompt: {
+      title: "Microphone is off",
+      message: "You can turn on microphone access in Settings.",
+    },
+  },
+];
+
+interface PromptsProps {
+  entry: MultiPermissionEntry;
+  handler: MultiPermissionHandler | undefined;
+}
+
+export function CallScreen() {
+  const access = useMultiplePermissions({ permissions, strategy: "sequential" });
+  const active = permissions.find((entry) => entry.permission === access.activePermission);
+
+  if (access.allGranted) return <VideoCall />;
+
+  return (
+    <View>
+      <Button title="Join the call" onPress={access.request} />
+      {active && <Prompts entry={active} handler={access.handlers[active.permission]} />}
+    </View>
+  );
+}
+
+function Prompts({ entry, handler }: PromptsProps) {
+  if (!handler) return null;
+
+  return (
+    <>
+      <DefaultPrePrompt
+        {...entry.prePrompt}
+        visible={handler.state === "prePrompt"}
+        onConfirm={handler.request}
+        onCancel={handler.dismiss}
+      />
+      <DefaultBlockedPrompt
+        {...entry.blockedPrompt}
+        visible={handler.state === "blockedPrompt"}
+        onOpenSettings={handler.openSettings}
+        onDismiss={handler.dismissBlocked}
+      />
+    </>
+  );
+}
+```
+
+**Important:** the hook renders nothing by itself. Show the prompt of `activePermission` only. The
+states of the other entries can be `prePrompt` or `blockedPrompt` as well, because the hook has
+already checked them.
+
+## How a run works
+
+`request()` checks every entry, and puts the ones without access in line. Unavailable entries are
+skipped, and so are entries whose check failed. The first entry in line becomes
+`activePermission`. When the user has answered, the next one follows. When every entry has access,
+`onAllGranted` runs.
+
+The strategy decides what a "no" does:
+
+| The user | `"sequential"` | `"parallel"` |
+|----------|----------------|--------------|
+| grants access | next entry | next entry |
+| dismisses the pre-prompt | the run stops | next entry |
+| refuses in the system dialog | the run stops | next entry |
+| sees no dialog, because only Settings can help | the blocked prompt opens | the blocked prompt opens |
+| returns from Settings without access | the blocked prompt stays | the blocked prompt stays |
+| dismisses the blocked prompt | next entry | next entry |
+
+After a stop, `resume()` continues with the first entry that has no access, and `request()` starts
+a new run.
+
+"Parallel" does not mean that dialogs overlap. iOS and Android show one system dialog at a time,
+and so does this library.
 
 ## `MultiplePermissionsConfig`
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `permissions` | `MultiPermissionEntry[]` | One entry per permission. See below. |
-| `strategy` | `"sequential" \| "parallel"` | See above. |
-| `engine` | `PermissionEngine` | Optional — overrides the default engine for this hook. |
-| `autoCheck` | `boolean` | Default `true`. Initial check on mount without running the full flow. |
-| `requestTimeout` | `number` | Per-request timeout. Android 16 auto-applies 5 s. |
-| `onTimeout` | `() => void` | Fires if any individual request times out. |
-| `debug` | `boolean \| (msg: string) => void` | Same semantics as `usePermissionHandler`. |
-| `onAllGranted` | `() => void` | Fires when every entry is `granted` or `limited`. |
+| `permissions` | `MultiPermissionEntry[]` | The entries, in the order in which to ask. The list may change between renders. |
+| `strategy` | `"sequential" \| "parallel"` | What happens after a "no". See [above](#how-a-run-works). |
+| `engine` | `PermissionEngine` | Default: see [which engine is used](./engines.md#which-engine-is-used). |
+| `autoCheck` | `boolean` | Default `true`: reads the status of every entry when the component mounts. No prompt opens before `request()`. |
+| `onAllGranted` | `() => void` | Runs at the end of a run when every entry has full or limited access. |
+| `requestTimeout`, `onTimeout`, `debug` | | As in [`usePermissionHandler`](./use-permission-handler.md#permissionhandlerconfig). |
 
 ### `MultiPermissionEntry`
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `permission` | `string` | Engine-specific identifier (or `Permissions.*`). |
-| `id` | `string` | Optional stable key for `statuses` / `handlers`. When omitted, `permission` is used. Essential when the underlying permission string differs per platform (`Permissions.CAMERA` resolves differently on iOS vs Android) — pass a stable `id` like `"camera"` to render platform-agnostic rows. |
-| `prePrompt` | `PrePromptConfig` | Required for this entry. |
-| `blockedPrompt` | `BlockedPromptConfig` | Required for this entry. |
-| `onGrant` / `onDeny` / `onBlock` / `onSettingsReturn` | callbacks | Fire for this entry only. |
+| `permission` | `string` | The name that your engine uses. |
+| `id` | `string` | The key of the entry in `statuses`, `handlers`, and `activePermission`. Default: the value of `permission`. |
+| `prePrompt` | `PrePromptConfig` | The texts of the pre-prompt. |
+| `blockedPrompt` | `BlockedPromptConfig` | The texts of the blocked prompt. |
+| `onGrant` | `() => void` | The entry has access when a run starts, or gets it. |
+| `onDeny` | `() => void` | The user dismissed a prompt, or refused in the dialog and can be asked again. |
+| `onBlock` | `() => void` | The entry is blocked when a run starts, or its request ended in `blocked`. |
+| `onSettingsReturn` | `(granted: boolean) => void` | The user returned from Settings, and the status was read again. |
+
+Every key must be unique. With duplicates, only the first entry counts, and development builds log
+a warning. Set an `id` when two features map to the same native permission.
 
 ## `MultiplePermissionsResult`
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `statuses` | `Record<string, PermissionFlowState>` | Keyed by `id` or permission string. |
-| `allGranted` | `boolean` | `true` when the `permissions` array is non-empty **and** every entry is `granted` or `limited`. Intentionally `false` on empty arrays (not vacuously `true`) so dynamically-built permission lists never render protected UI without actually granting anything. |
-| `handlers` | `Record<string, MultiPermissionHandler>` | Per-entry `{ state, request, dismiss, dismissBlocked, openSettings }`. Use these to drive per-row UI. |
-| `activePermission` | `string \| null` | The current key being prompted. Non-null only while a flow is in progress. |
-| `blockedPermissions` | `string[]` | Keys currently in a blocked state. Useful for showing a "fix these in Settings" summary. |
-| `request()` | `() => void` | Start the multi-permission flow (checks all, then prompts ungranted ones). |
-| `reset()` | `() => void` | Reset all entries to `idle`. |
-| `resume()` | `() => void` | Sequential only: rebuild the pending queue from entries that are not `granted`/`limited` and restart. Use after the user comes back from Settings for one blocked permission to continue with the rest. No-op in parallel mode. |
+| `statuses` | `Record<string, PermissionFlowState>` | The [flow state](./types.md#permissionflowstate) of each entry, by key. |
+| `allGranted` | `boolean` | `true` when every entry is `granted` or `limited`. `false` for an empty list. |
+| `activePermission` | `string \| null` | The key of the entry whose turn it is. |
+| `blockedPermissions` | `string[]` | The keys of the entries that only Settings can change. |
+| `handlers` | `Record<string, MultiPermissionHandler>` | The state and the actions of each entry: `request`, `dismiss`, `openSettings`, `dismissBlocked`. They work as in [`usePermissionHandler`](./use-permission-handler.md#actions). |
+| `request()` | `() => void` | Starts a run. Does nothing while one is active. |
+| `resume()` | `() => void` | Continues a stopped `"sequential"` run. |
+| `reset()` | `() => void` | Stops the run, and returns every entry to `idle`. |
 
-## Sequential example (video call)
+## See also
 
-```tsx
-import { useMultiplePermissions } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
-
-export function VideoCallScreen() {
-  const perms = useMultiplePermissions({
-    strategy: "sequential",
-    permissions: [
-      {
-        id: "camera",
-        permission: Permissions.CAMERA,
-        prePrompt: { title: "Camera", message: "Needed so your friends can see you." },
-        blockedPrompt: { title: "Camera blocked", message: "Enable in Settings." },
-      },
-      {
-        id: "microphone",
-        permission: Permissions.MICROPHONE,
-        prePrompt: { title: "Microphone", message: "Needed so your friends can hear you." },
-        blockedPrompt: { title: "Mic blocked", message: "Enable in Settings." },
-      },
-    ],
-    onAllGranted: () => startCall(),
-  });
-
-  if (perms.allGranted) return <CallUI />;
-  return <Button title="Start call" onPress={perms.request} />;
-}
-```
-
-## Parallel example (settings screen)
-
-```tsx
-const perms = useMultiplePermissions({
-  strategy: "parallel",
-  permissions: [
-    { id: "notifications", permission: "notifications", prePrompt, blockedPrompt },
-    { id: "location",      permission: Permissions.LOCATION_WHEN_IN_USE, prePrompt, blockedPrompt },
-  ],
-});
-
-return (
-  <View>
-    <PermissionRow
-      label="Notifications"
-      handler={perms.handlers.notifications}
-    />
-    <PermissionRow
-      label="Location"
-      handler={perms.handlers.location}
-    />
-    {perms.blockedPermissions.length > 0 && (
-      <Text>Some permissions need attention in Settings.</Text>
-    )}
-  </View>
-);
-```
-
-## Notes
-
-- Duplicate entry keys (colliding `id`s, or two entries sharing a permission string without `id`)
-  emit a development-mode warning and cause clobbered status rows — always set `id` when entries
-  might collide.
-- In sequential mode, dismissing a pre-prompt or blocked prompt stops the flow. Use `resume()` to
-  continue after the user takes some explicit action.
-- See the [onboarding-wall recipe](../recipes/onboarding-wall.md) for a full sequential-with-resume
-  example.
+- [Several permissions in one flow](../recipes/onboarding-wall.md), with a list of steps
+- [Background location](../recipes/background-location.md), where the second step depends on the
+  first
+- [Bluetooth pairing](../recipes/ble-device-pairing.md), where two permissions share one dialog

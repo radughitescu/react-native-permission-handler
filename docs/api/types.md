@@ -1,182 +1,145 @@
-# Types, flow states, and `Permissions`
+# Types
+
+All types are exported from the main entry point:
+
+```ts
+import type {
+  BlockedPromptConfig,
+  MultiPermissionEntry,
+  MultiPermissionHandler,
+  PermissionEngine,
+  PermissionFlowEvent,
+  PermissionFlowState,
+  PermissionHandlerConfig,
+  PermissionHandlerResult,
+  PermissionMetadata,
+  PermissionStatus,
+  PrePromptConfig,
+} from "react-native-permission-handler";
+```
 
 ## `PermissionStatus`
 
-Permission status values owned by this library. Engines must map their native statuses to these
-values.
-
-```ts
-type PermissionStatus = "granted" | "denied" | "blocked" | "limited" | "unavailable";
-```
-
-The `limited` status is emitted for the iOS 14+ photo library ("Selected Photos") and, on
-iOS 18+, for limited contacts access (`react-native-permissions` >= 5.5.3 and the Expo engine
-both report it). Any engine may return `limited` for other permissions; the state machine and
-`isLimited` handle it uniformly.
+What an engine reports, and what `check()` and `request()` resolve with.
 
 | Value | Meaning |
 |-------|---------|
-| `granted` | Permission is fully granted. Show the protected content. |
-| `limited` | Partial grant. Photo library (iOS 14+) or contacts (iOS 18+) — feature works, upgrade flow is available via `requestFullAccess()`. |
-| `denied` | Not granted but still requestable — system dialog can still be shown. |
-| `blocked` | Permanently denied. Only Settings can fix it. |
-| `unavailable` | The device doesn't support this feature. Terminal state. |
-
-## `PermissionMetadata`
-
-Engine-specific metadata captured alongside the `PermissionStatus`. Exposed via
-[`PermissionHandlerResult.metadata`](./use-permission-handler.md#permissionhandlerresult). Fields
-are optional and engine-dependent — not every engine populates every field, and the object is
-always present (empty when there's nothing to report) so consumers don't have to null-check the
-top-level field.
-
-```ts
-interface PermissionMetadata {
-  locationAccuracy?: "full" | "reduced";
-}
-```
-
-| Field | Populated by | Meaning |
-|-------|--------------|---------|
-| `locationAccuracy` | Expo engine (SDK 55+) | iOS 14+ Core Location authorization level captured from the most recent `check`/`request` on a location permission. `"full"` = precise location, `"reduced"` = approximate (the user toggled off "Precise Location" in the system prompt). Not populated by the RNP engine. |
-
-The shape is intentionally tight — new fields are added only when there is a concrete engine +
-use case that needs them. Do not treat it as an open-ended bag of strings.
+| `"granted"` | Full access. |
+| `"limited"` | Access to the photos or contacts that the user selected: photos on iOS 14 and later, contacts on iOS 18 and later, and with Expo modules also photos on Android 14 and later. |
+| `"denied"` | No access, and the system dialog can still be shown. This is also the status before the first request. |
+| `"blocked"` | No access, and the dialog no longer appears. Only Settings can change it. |
+| `"unavailable"` | The device does not have the feature, the system restricts it, or no installed module handles the permission. |
 
 ## `PermissionFlowState`
 
-The 12 states of the state machine driving every hook.
+Where the flow of one permission is.
 
-```ts
-type PermissionFlowState =
-  | "idle"
-  | "checking"
-  | "prePrompt"
-  | "requesting"
-  | "granted"
-  | "limited"
-  | "denied"
-  | "blocked"
-  | "blockedPrompt"
-  | "openingSettings"
-  | "recheckingAfterSettings"
-  | "unavailable";
-```
-
-| State | Description |
-|-------|-------------|
-| `idle` | Initial state. No check has happened yet. |
-| `checking` | `engine.check()` is in flight. |
-| `prePrompt` | Requestable. Show a friendly explanation before the system dialog. |
-| `requesting` | System permission dialog is visible. |
-| `granted` | Permission fully granted. |
-| `limited` | Partial grant (iOS 14+ photo library). |
-| `denied` | User dismissed the pre-prompt or the system dialog returned denied. Still requestable. |
-| `blocked` | Terminal-until-Settings state. |
-| `blockedPrompt` | Showing the "open Settings" modal. |
-| `openingSettings` | User tapped "Open Settings". Waiting for the app to return. |
-| `recheckingAfterSettings` | App returned from Settings. Re-checking status. |
-| `unavailable` | Device doesn't support the feature. Terminal. |
+| State | Meaning |
+|-------|---------|
+| `"idle"` | Nothing has happened yet, a check failed, or `reset()` was called. |
+| `"checking"` | The status is being read. |
+| `"prePrompt"` | The dialog can be shown. Explain why you ask. |
+| `"requesting"` | The system dialog is open, or waits for another one to close. |
+| `"granted"` | Full access. |
+| `"limited"` | Access to a selection. |
+| `"denied"` | The user dismissed a prompt, or refused in the dialog and can be asked again. |
+| `"blocked"` | The user has just refused, and the dialog does not appear again. Show no prompt now. |
+| `"blockedPrompt"` | Only Settings can help. Offer to open it. |
+| `"openingSettings"` | The user is in Settings. |
+| `"recheckingAfterSettings"` | The user has returned, and the status is being read. |
+| `"unavailable"` | The feature cannot be used. |
 
 ## `PermissionFlowEvent`
 
-The events that drive the pure state machine. Expose the raw `transition(state, event)` function
-from `react-native-permission-handler` if you want to build your own hook.
-
-```ts
-type PermissionFlowEvent =
-  | { type: "CHECK" }
-  | { type: "CHECK_RESULT"; status: PermissionStatus }
-  | { type: "PRE_PROMPT_CONFIRM" }
-  | { type: "PRE_PROMPT_DISMISS" }
-  | { type: "REQUEST_RESULT"; status: PermissionStatus }
-  | { type: "BLOCKED_PROMPT_DISMISS" }
-  | { type: "RESET" }
-  | { type: "OPEN_SETTINGS" }
-  | { type: "SETTINGS_RETURN" }
-  | { type: "RECHECK_RESULT"; status: PermissionStatus };
-```
+What moves the flow from one state to the next. The hooks send these events for you. To build your
+own hook on the same rules, use the pure function `transition(state, event)`:
 
 ```ts
 import { transition } from "react-native-permission-handler";
 
-transition("prePrompt", { type: "PRE_PROMPT_CONFIRM" }); // -> "requesting"
-transition("blockedPrompt", { type: "BLOCKED_PROMPT_DISMISS" }); // -> "denied"
+transition("checking", { type: "CHECK_RESULT", status: "denied" }); // "prePrompt"
+transition("prePrompt", { type: "REQUEST" }); // "requesting"
+transition("requesting", { type: "REQUEST_RESULT", status: "blocked" }); // "blockedPrompt"
+transition("blockedPrompt", { type: "OPEN_SETTINGS" }); // "openingSettings"
 ```
 
-`RESET` is a universal transition to `idle` from any state.
+| Event | Meaning |
+|-------|---------|
+| `CHECK` | Start to read the status. |
+| `CHECK_RESULT` with `status` | The status was read. |
+| `REQUEST` | Open the dialog, from any state without access. |
+| `PRE_PROMPT_CONFIRM` | Open the dialog from the pre-prompt. |
+| `PRE_PROMPT_DISMISS` | The pre-prompt was dismissed. |
+| `REQUEST_RESULT` with `status` and optional `justDenied` | The dialog was answered. `justDenied: true` leads a `blocked` answer to the state `blocked` instead of `blockedPrompt`. |
+| `OPEN_SETTINGS` | Settings opens from the blocked prompt. |
+| `SETTINGS_RETURN` | The user returned from Settings. |
+| `RECHECK_RESULT` with `status` | The status was read after the return. |
+| `BLOCKED_PROMPT_DISMISS` | The blocked prompt was dismissed. |
+| `SYNC` with `status` | The status is known from elsewhere, such as another component. |
+| `REFRESH` | Ask again from a state that has an answer. |
+| `RESET` | Return to `idle`, from any state. |
+
+An event that does not fit the current state leaves the state as it is.
+
+## `PermissionMetadata`
+
+Facts that an engine knows beyond the status. The hook returns them as `metadata`. The object is
+always there, and empty when the engine has nothing to report.
+
+| Field | Meaning |
+|-------|---------|
+| `locationAccuracy` | `"full"` or `"reduced"`, with `expo-location` only: on iOS from Expo SDK 55, and on Android 12 and later. See [precise or approximate location](../recipes/location-accuracy.md). |
 
 ## `Permissions` constants
 
-Imported from the RNP entry point. Cross-platform keys resolve to the correct native permission
-string per platform (and per API level for scoped-storage-aware keys).
+The `/rnp` and `/expo` entry points both export `Permissions`. Import it from the one that matches
+your backend.
 
-```ts
-import { Permissions } from "react-native-permission-handler/rnp";
-```
+| Constant | `/rnp` on iOS | `/rnp` on Android | `/expo` |
+|----------|---------------|-------------------|---------|
+| `CAMERA` | `CAMERA` | `CAMERA` | `camera` |
+| `MICROPHONE` | `MICROPHONE` | `RECORD_AUDIO` | `microphone` |
+| `LOCATION_WHEN_IN_USE` | `LOCATION_WHEN_IN_USE` | `ACCESS_FINE_LOCATION` | `locationForeground` |
+| `LOCATION_ALWAYS` | `LOCATION_ALWAYS` | `ACCESS_BACKGROUND_LOCATION` | `locationBackground` |
+| `NOTIFICATIONS` | `notifications` | `notifications` | `notifications` |
+| `PHOTO_LIBRARY` | `PHOTO_LIBRARY` | `READ_MEDIA_IMAGES` | `mediaLibrary` |
+| `VIDEO_LIBRARY` | `PHOTO_LIBRARY` | `READ_MEDIA_VIDEO` | |
+| `PHOTO_LIBRARY_ADD_ONLY` | `PHOTO_LIBRARY_ADD_ONLY` | `WRITE_EXTERNAL_STORAGE` | |
+| `MEDIA_LIBRARY` (music) | `MEDIA_LIBRARY` | `READ_MEDIA_AUDIO` | |
+| `CONTACTS` | `CONTACTS` | `READ_CONTACTS` | `contacts` |
+| `CALENDARS` | `CALENDARS` | `READ_CALENDAR` | `calendar` |
+| `CALENDARS_WRITE_ONLY` | `CALENDARS_WRITE_ONLY` | `WRITE_CALENDAR` | |
+| `BLUETOOTH` | `BLUETOOTH` | `BLUETOOTH_CONNECT` | |
+| `SPEECH_RECOGNITION` | `SPEECH_RECOGNITION` | `RECORD_AUDIO` | |
+| `MOTION` | `MOTION` | `ACTIVITY_RECOGNITION` | `pedometer` |
+| `IOS.APP_TRACKING_TRANSPARENCY` | `APP_TRACKING_TRANSPARENCY` | | `tracking` |
+| `IOS.REMINDERS` | `REMINDERS` | | `reminders` |
+| `IOS.FACE_ID`, `IOS.SIRI`, `IOS.STOREKIT` | the same name | | |
 
-### Cross-platform
+On Android 12 and earlier, `PHOTO_LIBRARY`, `VIDEO_LIBRARY`, and `MEDIA_LIBRARY` resolve to
+`READ_EXTERNAL_STORAGE`.
 
-```
-Permissions.CAMERA
-Permissions.MICROPHONE
-Permissions.CONTACTS
-Permissions.CALENDARS
-Permissions.CALENDARS_WRITE_ONLY
-Permissions.LOCATION_WHEN_IN_USE
-Permissions.LOCATION_ALWAYS
-Permissions.PHOTO_LIBRARY           // Android 13+: READ_MEDIA_IMAGES; below: READ_EXTERNAL_STORAGE
-Permissions.PHOTO_LIBRARY_ADD_ONLY
-Permissions.MEDIA_LIBRARY           // Android 13+: READ_MEDIA_AUDIO
-Permissions.VIDEO_LIBRARY           // Android 13+: READ_MEDIA_VIDEO
-Permissions.BLUETOOTH
-Permissions.SPEECH_RECOGNITION
-Permissions.MOTION
-Permissions.NOTIFICATIONS           // routed to checkNotifications / requestNotifications
-```
+`Permissions.ANDROID` from `/rnp` has the permissions that exist on Android only:
+`ACCEPT_HANDOVER`, `ACCESS_COARSE_LOCATION`, `ACCESS_MEDIA_LOCATION`, `ADD_VOICEMAIL`,
+`ANSWER_PHONE_CALLS`, `BLUETOOTH_ADVERTISE`, `BLUETOOTH_SCAN`, `BODY_SENSORS`,
+`BODY_SENSORS_BACKGROUND`, `CALL_PHONE`, `GET_ACCOUNTS`, `NEARBY_WIFI_DEVICES`,
+`PROCESS_OUTGOING_CALLS`, `READ_CALL_LOG`, `READ_EXTERNAL_STORAGE`, `READ_MEDIA_AUDIO`,
+`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_PHONE_NUMBERS`,
+`READ_PHONE_STATE`, `READ_SMS`, `RECEIVE_MMS`, `RECEIVE_SMS`, `RECEIVE_WAP_PUSH`, `SEND_SMS`,
+`USE_SIP`, `UWB_RANGING`, `WRITE_CALL_LOG`, `WRITE_CONTACTS`, `WRITE_EXTERNAL_STORAGE`.
 
-### iOS-only
+### Permission bundles
 
-```
-Permissions.IOS.APP_TRACKING_TRANSPARENCY
-Permissions.IOS.FACE_ID
-Permissions.IOS.REMINDERS
-Permissions.IOS.SIRI
-Permissions.IOS.STOREKIT
-```
+Some features need several native permissions, and which ones depends on the platform.
+`Permissions.BUNDLES` holds the lists to ask for, in the right order.
 
-### Android-only
+| Bundle | iOS | Android |
+|--------|-----|---------|
+| `BLUETOOTH` | `BLUETOOTH` | Android 12 and later: `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`. Earlier: `ACCESS_FINE_LOCATION`. |
+| `LOCATION_BACKGROUND` | `LOCATION_WHEN_IN_USE` | `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` |
+| `CALENDARS_WRITE_ONLY` | iOS 17 and later: `CALENDARS_WRITE_ONLY`. Earlier: `CALENDARS`. | `WRITE_CALENDAR` |
 
-Includes (non-exhaustive): `BODY_SENSORS`, `CALL_PHONE`, `READ_SMS`, `SEND_SMS`, `RECEIVE_SMS`,
-`BLUETOOTH_SCAN`, `BLUETOOTH_ADVERTISE`, `NEARBY_WIFI_DEVICES`, `READ_MEDIA_IMAGES`,
-`READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_MEDIA_VISUAL_USER_SELECTED`, `UWB_RANGING`,
-`ACCESS_COARSE_LOCATION`, and more.
+`/expo` has `LOCATION_BACKGROUND` only: `locationForeground`, `locationBackground`.
 
-### `Permissions.BUNDLES`
-
-Platform-aware presets that resolve to `string[]` for features requiring multiple native
-permissions. Designed to be spread into `useMultiplePermissions` entries.
-
-| Bundle | Resolves to |
-|--------|-------------|
-| `BUNDLES.BLUETOOTH` | iOS: `[BLUETOOTH]`. Android 12+: `[BLUETOOTH_SCAN, BLUETOOTH_CONNECT]`. Android 11 and below: `[ACCESS_FINE_LOCATION]`. |
-| `BUNDLES.LOCATION_BACKGROUND` | iOS: `[LOCATION_WHEN_IN_USE]` — iOS models Core Location as a single authorization, and upgrading to "Always" is a follow-up step on the already-granted permission rather than a separate requestable permission (tracked as future `upgradeToAlways` API). Android: `[ACCESS_FINE_LOCATION, ACCESS_BACKGROUND_LOCATION]` — foreground must be granted first. |
-| `BUNDLES.CALENDARS_WRITE_ONLY` | iOS 17+: dedicated `CALENDARS_WRITE_ONLY`. Older iOS: full `CALENDARS` (since write-only is not separable). Android: `WRITE_CALENDAR`. |
-
-```tsx
-import { useMultiplePermissions } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
-
-const perms = useMultiplePermissions({
-  strategy: "sequential",
-  permissions: Permissions.BUNDLES.BLUETOOTH.map((permission, i) => ({
-    id: `ble-${i}`,
-    permission,
-    prePrompt: { title: "Bluetooth", message: "We need Bluetooth to pair your device." },
-    blockedPrompt: { title: "Blocked", message: "Enable Bluetooth in Settings." },
-  })),
-});
-```
-
-See [ble-device-pairing](../recipes/ble-device-pairing.md) and
-[background-location](../recipes/background-location.md) for full recipes.
+See the recipes for [Bluetooth pairing](../recipes/ble-device-pairing.md) and
+[background location](../recipes/background-location.md).

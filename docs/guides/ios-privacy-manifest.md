@@ -1,142 +1,84 @@
-# Guide: iOS Privacy Manifest (PrivacyInfo.xcprivacy)
+# Usage texts and privacy manifest
 
-**Applies to:** iOS 17.2+ App Store submissions built with Xcode 16+.
+Two files describe how an iOS app uses private data. `Info.plist` holds the texts that the system
+dialogs show. `PrivacyInfo.xcprivacy`, the privacy manifest, is for App Review.
 
-## Background
+## Usage texts
 
-Since April 2024, Apple requires apps to declare their use of "Required Reason APIs" in a
-`PrivacyInfo.xcprivacy` file at the app target level. Xcode 16 (which became mandatory for new
-App Store submissions in mid-2025) validates this declaration at build and upload time. If your
-app uses permission-gated system APIs — camera, microphone, location, photos, contacts, calendars
-— without the right entries in `PrivacyInfo.xcprivacy`, builds will warn and submissions may
-bounce with "undeclared API usage" errors.
+iOS shows a text of yours in every permission dialog. Without the text, the app crashes when it asks
+for the permission.
 
-`react-native-permissions` ships its own pod-level `PrivacyInfo` file, but Xcode 16's CocoaPods
-integration does not always merge nested manifests into the app target. **The safe approach is
-to declare everything at the app target level yourself**, rather than relying on automatic
-merging.
+| Permission | Key in `Info.plist` | Option of the Expo config plugin |
+|------------|---------------------|----------------------------------|
+| Camera | `NSCameraUsageDescription` | `cameraPermission` of `expo-camera` or `expo-image-picker` |
+| Microphone | `NSMicrophoneUsageDescription` | `microphonePermission` of `expo-camera` or `expo-audio` |
+| Photos | `NSPhotoLibraryUsageDescription` | `photosPermission` of `expo-media-library` or `expo-image-picker` |
+| Photos, add only | `NSPhotoLibraryAddUsageDescription` | `savePhotosPermission` of `expo-media-library` |
+| Location | `NSLocationWhenInUseUsageDescription` | `locationWhenInUsePermission` of `expo-location` |
+| Background location | `NSLocationAlwaysAndWhenInUseUsageDescription`, in addition to the one above | `locationAlwaysAndWhenInUsePermission` of `expo-location` |
+| Contacts | `NSContactsUsageDescription` | `contactsPermission` of `expo-contacts` |
+| Calendar | `NSCalendarsFullAccessUsageDescription` | `calendarPermission` of `expo-calendar` |
+| Calendar, add only | `NSCalendarsWriteOnlyAccessUsageDescription` | `writeOnlyCalendarPermission` of `expo-calendar` |
+| Reminders | `NSRemindersFullAccessUsageDescription` | `remindersPermission` of `expo-calendar` |
+| Tracking | `NSUserTrackingUsageDescription` | `userTrackingPermission` of `expo-tracking-transparency` |
+| Motion | `NSMotionUsageDescription` | `motionPermission` of `expo-sensors` |
+| Bluetooth | `NSBluetoothAlwaysUsageDescription` | |
+| Speech recognition | `NSSpeechRecognitionUsageDescription` | |
+| Music library | `NSAppleMusicUsageDescription` | |
+| Face ID | `NSFaceIDUsageDescription` | |
+| Siri | `NSSiriUsageDescription` | |
 
-## What this library handles
+If your app still runs on iOS 16, also add `NSCalendarsUsageDescription` and
+`NSRemindersUsageDescription`. Notifications need no text.
 
-`react-native-permission-handler` is pure TypeScript with no native code — it has no pod and
-ships no `PrivacyInfo.xcprivacy` of its own. The iOS APIs that trigger the Privacy Manifest
-requirement are called by the engine adapter (usually `react-native-permissions` via the RNP
-engine). You still need to declare the reasons in your app target.
+Say what the user gets, in one sentence: "The camera is used to read QR codes." The
+[App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#data-collection-and-storage)
+(5.1.1) ask for texts that "clearly and completely describe your use of the data". The default texts
+of the Expo plugins, such as "Allow $(PRODUCT_NAME) to access your camera", do not do that.
 
-## Boilerplate template
+In an Expo app, set the texts in the app config and build the app again:
 
-Copy this file into your Xcode project as `<YourAppTarget>/PrivacyInfo.xcprivacy`. Uncomment
-only the entries for APIs your app actually touches — Apple wants a minimal, accurate manifest.
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>NSPrivacyTracking</key>
-  <false/>
-
-  <key>NSPrivacyCollectedDataTypes</key>
-  <array/>
-
-  <key>NSPrivacyAccessedAPITypes</key>
-  <array>
-    <!-- File timestamp — needed when reading photo EXIF or saving cached files.
-         NSPrivacyAccessedAPICategoryFileTimestamp reason codes: C617.1, 3B52.1, 0A2A.1, 3D61.1 -->
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array>
-        <string>C617.1</string>
-      </array>
-    </dict>
-
-    <!-- System boot time — common transitive usage. 35F9.1 / 8FFB.1 / 3D61.1 -->
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategorySystemBootTime</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array>
-        <string>35F9.1</string>
-      </array>
-    </dict>
-
-    <!-- Disk space — needed by libraries that cache to disk. E174.1 / 85F4.1 -->
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryDiskSpace</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array>
-        <string>E174.1</string>
-      </array>
-    </dict>
-
-    <!-- User defaults — needed by libraries using NSUserDefaults / AsyncStorage. CA92.1 / 1C8F.1 -->
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array>
-        <string>CA92.1</string>
-      </array>
-    </dict>
-  </array>
-</dict>
-</plist>
+```json
+{
+  "plugins": [
+    [
+      "expo-camera",
+      { "cameraPermission": "The camera is used to read QR codes." }
+    ]
+  ]
+}
 ```
 
-**Permission usage descriptions go in `Info.plist`, not here.** Apple's Privacy Manifest is
-about *Required Reason APIs* (non-privacy system calls like file timestamps), not about the
-permission prompts themselves. Your camera / microphone / location usage descriptions
-(`NSCameraUsageDescription`, etc.) belong in the regular `Info.plist` as always.
+**Gotcha:** `false` instead of a text removes the key from the whole app, not only for that plugin.
+With `microphonePermission: false` for `expo-camera`, the text of `expo-audio` can disappear, and the
+app crashes when it asks for the microphone.
 
-## Recommended `Info.plist` entries
+With `react-native-permissions`, each permission also has to be listed in
+[`setup_permissions`](https://github.com/zoontek/react-native-permissions#ios) in the `Podfile`.
 
-For the permissions this library routes through the RNP or Expo engine, add the matching usage
-strings to `Info.plist`:
+## Privacy manifest
 
-| Permission | `Info.plist` key |
-|-----------|------------------|
-| Camera | `NSCameraUsageDescription` |
-| Microphone | `NSMicrophoneUsageDescription` |
-| Photo library | `NSPhotoLibraryUsageDescription` |
-| Photo library add-only | `NSPhotoLibraryAddUsageDescription` |
-| Location (when in use) | `NSLocationWhenInUseUsageDescription` |
-| Location (always / background) | `NSLocationAlwaysAndWhenInUseUsageDescription` |
-| Contacts | `NSContactsUsageDescription` |
-| Calendars | `NSCalendarsUsageDescription` (iOS 16 and below) |
-| Calendars (full) | `NSCalendarsFullAccessUsageDescription` (iOS 17+) |
-| Calendars (write-only) | `NSCalendarsWriteOnlyAccessUsageDescription` (iOS 17+) |
-| Reminders | `NSRemindersUsageDescription` (iOS 16 and below) |
-| Reminders (full) | `NSRemindersFullAccessUsageDescription` (iOS 17+) |
-| Motion & Fitness | `NSMotionUsageDescription` |
-| Bluetooth | `NSBluetoothAlwaysUsageDescription` |
-| Speech recognition | `NSSpeechRecognitionUsageDescription` |
-| Face ID | `NSFaceIDUsageDescription` |
-| App Tracking Transparency | `NSUserTrackingUsageDescription` |
+The manifest lists why an app calls certain system functions, such as reading a file date or the
+user defaults. App Store Connect has refused apps without these reasons since May 1, 2024.
+Permissions are not part of the list: camera, microphone, or location access needs a usage text, but
+no reason in the manifest.
 
-These strings are what the user sees in the system permission prompt. Keep them short, specific,
-and truthful — Apple's App Review rejects vague or boilerplate descriptions.
+`react-native-permission-handler` has no native code, so there is nothing to declare for it.
+`react-native-permissions` and the Expo modules that need a manifest bring their own.
 
-## Debugging build failures
+`pod install` collects the reasons of all pods and writes them into the manifest of your app. React
+Native does this by default. What remains for you:
 
-If Xcode uploads fail with "This app attempts to access privacy-sensitive data without a usage
-description" or "The app's Info.plist file should contain a `...UsageDescription` key":
+- The reasons for native code of your own
+- The data that your app collects, under `NSPrivacyCollectedDataTypes`
+- `NSPrivacyTracking` and `NSPrivacyTrackingDomains`, if your app tracks users
 
-1. Check `Info.plist` has the relevant usage description key.
-2. Check `PrivacyInfo.xcprivacy` exists at the app target level (not just inside a pod).
-3. Run `pod install --repo-update` and check that your app's Xcode project references the
-   updated manifest.
-4. For new-architecture (bridgeless) apps, ensure the React Native version and
-   `react-native-permissions` version are both recent enough to ship their own PrivacyInfo.
+In an Expo app, add them under
+[`ios.privacyManifests`](https://docs.expo.dev/guides/apple-privacy/) in the app config. Otherwise
+edit `PrivacyInfo.xcprivacy` in Xcode.
 
-If a third-party pod ships an incompatible PrivacyInfo, Xcode 16 may emit warnings about the
-merged manifest. The workaround is to declare the union of all entries at the app target level
-so the app manifest is authoritative.
+## See also
 
-## Upstream references
-
-- [Apple: Describing data use in privacy manifests](https://developer.apple.com/documentation/bundleresources/privacy_manifest_files/describing_data_use_in_privacy_manifests)
-- [Apple: Required reasons for API use](https://developer.apple.com/documentation/bundleresources/privacy_manifest_files/describing_use_of_required_reason_api)
-- [react-native-permissions Privacy Manifest guide](https://github.com/zoontek/react-native-permissions#privacy-manifest)
+- [Permission requests and App Review](./app-review.md)
+- Apple: [required reasons](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
+- Apple: [data use in privacy manifests](https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests)

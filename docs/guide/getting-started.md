@@ -1,75 +1,145 @@
 # Getting Started
 
-Smart permission UX flows for React Native. Pre-prompts, blocked handling, settings redirect, and foreground re-check — in one hook, one component, and a pluggable engine. Works with [`react-native-permissions`](https://github.com/zoontek/react-native-permissions), Expo modules, or any custom backend.
+The library adds three things around the system permission dialog: an explanation before it, a way
+back through Settings when access is off, and a status that stays correct while your app runs.
 
 ## Installation
 
-```bash
-npm install react-native-permission-handler
-```
+### Expo
 
-Then pick a permissions backend:
+Install the Expo module of each feature that you use. There is nothing to configure.
 
 ```bash
-# Option A: react-native-permissions (recommended, auto-detected)
-npm install react-native-permissions
-
-# Option B: Expo modules (auto-discovered from installed expo-* packages)
-
-# Option C: custom — implement the PermissionEngine interface yourself
+npx expo install react-native-permission-handler expo-camera
 ```
 
-With `react-native-permissions` installed, the library auto-creates an engine the first time a hook runs. Zero config needed.
+Permissions have short names, such as `"camera"`, `"microphone"`, `"locationForeground"`, and
+`"notifications"`. The [engines page](../api/engines.md#expo-modules) lists them with the module
+that each one needs.
 
-## Quick start
+Set the usage texts for iOS in `app.json`, through the config plugin of each module:
 
-### With `PermissionGate` (declarative)
-
-```tsx
-import { PermissionGate } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
-
-<PermissionGate
-  permission={Permissions.CAMERA}
-  prePrompt={{ title: "Camera", message: "We need your camera." }}
-  blockedPrompt={{ title: "Blocked", message: "Enable in Settings." }}
-  fallback={<Spinner />}
->
-  <CameraView />
-</PermissionGate>
-```
-
-That's the whole flow: pre-prompt modal, system dialog, blocked recovery, Settings round-trip, and AppState re-check on return. No state machine to wire up, no foreground listener to juggle.
-
-### With `usePermissionHandler` (imperative)
-
-```tsx
-import { usePermissionHandler } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
-
-function CameraScreen() {
-  const camera = usePermissionHandler({
-    permission: Permissions.CAMERA,
-    prePrompt: { title: "Camera", message: "We need your camera." },
-    blockedPrompt: { title: "Blocked", message: "Enable in Settings." },
-    onGrant: () => analytics.track("camera_granted"),
-  });
-
-  if (camera.isChecking) return <Spinner />;
-  if (camera.isGranted) return <CameraView />;
-  if (camera.isUnavailable) return <Text>Camera not available.</Text>;
-  return null; // default pre-prompt / blocked modals render on top
+```json
+{
+  "expo": {
+    "plugins": [
+      [
+        "expo-camera",
+        { "cameraPermission": "The camera is used to read QR codes." }
+      ]
+    ]
+  }
 }
 ```
 
-## Why this library
+### React Native without Expo modules
 
-- **Pure state machine at the core.** 12 states, pure transitions, no React or native code underneath. Every hook and component is a thin side-effect layer on top.
-- **Pluggable engines.** Bring your own permissions backend. Zero-config with `react-native-permissions`, auto-discovery with Expo modules, plus `createTestingEngine` for unit tests and `createNoopEngine` for web/Storybook.
-- **Declarative components, RN primitives only.** `PermissionGate`, `DefaultPrePrompt`, `DefaultBlockedPrompt`, and `LimitedUpgradePrompt` — no third-party UI dependencies, override any of them with a render prop.
+Install `react-native-permissions` and follow its
+[setup steps](https://github.com/zoontek/react-native-permissions#setup) for iOS and Android.
+
+```bash
+npm install react-native-permission-handler react-native-permissions
+```
+
+Use the `Permissions` constants. They resolve to the right native name on each platform:
+
+```ts
+import { Permissions } from "react-native-permission-handler/rnp";
+
+Permissions.CAMERA; // "ios.permission.CAMERA" or "android.permission.CAMERA"
+```
+
+## With `PermissionGate`
+
+The gate renders its children only with access, and shows the prompts by itself.
+
+```tsx
+import { PermissionGate } from "react-native-permission-handler";
+
+export function QRScannerScreen() {
+  return (
+    <PermissionGate
+      permission="camera"
+      prePrompt={{
+        title: "Scan QR codes",
+        message: "The camera is used to read QR codes.",
+      }}
+      blockedPrompt={{
+        title: "Camera is off",
+        message: "You can turn on camera access in Settings.",
+      }}
+      fallback={<EnterCodeByHand />}
+    >
+      <QRScanner />
+    </PermissionGate>
+  );
+}
+```
+
+1. If access exists, the scanner shows.
+2. If the user was not asked yet, the pre-prompt explains why. "Continue" opens the system dialog.
+3. If the user refuses there, the fallback shows, and no other prompt follows.
+4. If access is off, a prompt offers to open Settings. The status is checked when the user
+   returns.
+
+## With `usePermissionHandler`
+
+The hook returns the state and the actions. What to show is up to you: the default prompts, or
+your own.
+
+```tsx
+import { Button, Text, View } from "react-native";
+import {
+  DefaultBlockedPrompt,
+  DefaultPrePrompt,
+  usePermissionHandler,
+} from "react-native-permission-handler";
+
+const prePrompt = {
+  title: "Scan QR codes",
+  message: "The camera is used to read QR codes.",
+};
+const blockedPrompt = {
+  title: "Camera is off",
+  message: "You can turn on camera access in Settings.",
+};
+
+export function QRScannerScreen() {
+  const camera = usePermissionHandler({ permission: "camera", autoCheck: false });
+
+  if (camera.isGranted) return <QRScanner />;
+  if (camera.isUnavailable) return <Text>This device has no camera.</Text>;
+
+  return (
+    <View>
+      <Button title="Scan a QR code" onPress={camera.check} />
+      <DefaultPrePrompt
+        {...prePrompt}
+        visible={camera.state === "prePrompt"}
+        onConfirm={camera.request}
+        onCancel={camera.dismiss}
+      />
+      <DefaultBlockedPrompt
+        {...blockedPrompt}
+        visible={camera.state === "blockedPrompt"}
+        onOpenSettings={camera.openSettings}
+        onDismiss={camera.dismissBlocked}
+      />
+    </View>
+  );
+}
+```
+
+With `autoCheck: false` nothing happens until the user taps the button. Without it, the hook
+checks the permission when the screen opens.
+
+**Important:** the hook never renders anything by itself. A screen that ignores the `prePrompt` and
+`blockedPrompt` states has no way forward for the user.
 
 ## Next steps
 
-- Browse the [API reference](/api/) for hook, component, and engine details.
-- Pick a [recipe](/recipes/) for your use case — onboarding walls, background location, limited photo upgrades, and more.
-- Compare [before & after](/before-after) to see what the library removes from your code.
+- Read the [App Review guide](../guides/app-review.md) before you write your own prompts.
+- Look up the options in the [API reference](../api/).
+- Start from a [recipe](../recipes/): voice notes, a video call, background location, limited photo
+  access, testing.
+- Compare a screen [with and without this library](../before-after.md).

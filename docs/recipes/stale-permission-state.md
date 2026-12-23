@@ -1,83 +1,59 @@
-# Recipe: working around stale permission state on Expo cold start
+# Recipe: background location after a restart
 
-**Problem.** Expo Managed Workflow apps that use
-`Location.getBackgroundPermissionsAsync()` (or any `expo-location` permission hook) may observe
-**stale `undetermined` status** on app restart: the first call returns `undetermined` even when
-the true status is `denied`, and subsequent calls return the correct value a moment later. This
-races with any `if (status === "undetermined")` gate in your app logic.
+**Problem.** On iOS, the user allows location "While Using the App" and refuses "Always Allow".
+`expo-location` knows about the refusal only until the app ends. After the next start it reports
+`undetermined` again ([expo/expo#42084](https://github.com/expo/expo/issues/42084)). Your app shows
+its explanation, the user taps "Continue", and no dialog appears.
 
-**Source:** [expo/expo#42084](https://github.com/expo/expo/issues/42084) — Expo's location hook
-caches the last-seen value across process boundaries, and the initial stale read races the
-fresh system check.
-
-**Solution.** Wrap the permission in `usePermissionHandler` with `recheckOnForeground: true`.
-The library calls `engine.check()` directly (bypassing Expo's hook cache) and the
-`recheckOnForeground` flag ensures any foreground transition re-runs the check. The hook's
-`autoCheck: true` (default) also runs a fresh check on mount — which is the fix for the
-cold-start stale read.
+**Solution.** Remember in the storage of your app that you have asked. The entry for
+`locationBackground` below turns that into a `blocked` status, and the user gets the way to Settings
+instead.
 
 ## What you'll use
 
-- [`usePermissionHandler`](../api/use-permission-handler.md) — the hook calls
-  `engine.check(permission)` on mount, which hits the native module directly and avoids
-  Expo's hook-level cache.
-- [`createExpoEngine`](../api/engines.md#createexpoengine) — Expo engine with auto-discovered
-  `expo-location` module.
-- `recheckOnForeground: true` — belt-and-braces foreground recheck for long-lived sessions.
+- [`createExpoEngine`](../api/engines.md#createexpoengine) with your own entry for
+  `locationBackground`
+- [`expo-location`](https://docs.expo.dev/versions/latest/sdk/location/)
+- [`@react-native-async-storage/async-storage`](https://github.com/react-native-async-storage/async-storage),
+  or another storage
 
-## Minimal example
+## Code
 
-```tsx
-import { useMultiplePermissions, usePermissionHandler } from "react-native-permission-handler";
+```ts
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Location from "expo-location";
+import { Platform } from "react-native";
+import { setDefaultEngine } from "react-native-permission-handler";
 import { createExpoEngine } from "react-native-permission-handler/expo";
 
-const engine = createExpoEngine();
+const ASKED = "background-location-asked";
 
-function LocationGate() {
-  // On cold start, autoCheck hits engine.check("locationBackground") directly.
-  // The library's hook does not go through Expo's useForegroundPermissions /
-  // useBackgroundPermissions hooks, so the stale-cache race from Expo #42084
-  // does not apply.
-  const location = usePermissionHandler({
-    engine,
-    permission: "locationBackground",
-    recheckOnForeground: true,
-    prePrompt: {
-      title: "Background location",
-      message: "We keep tracking your run when the screen is off.",
-    },
-    blockedPrompt: {
-      title: "Background location blocked",
-      message: "Enable 'Always Allow' location in Settings.",
-    },
-  });
+const backgroundLocation = {
+  get: async () => {
+    const answer = await Location.getBackgroundPermissionsAsync();
+    const hasAsked = Platform.OS === "ios" && (await AsyncStorage.getItem(ASKED)) !== null;
+    return hasAsked && !answer.granted
+      ? { ...answer, status: "denied", canAskAgain: false }
+      : answer;
+  },
+  request: async () => {
+    await AsyncStorage.setItem(ASKED, "yes");
+    return Location.requestBackgroundPermissionsAsync();
+  },
+};
 
-  if (location.isGranted) return <RunTracker />;
-  return <LocationPrompt handler={location} />;
-}
+setDefaultEngine(createExpoEngine({ permissions: { locationBackground: backgroundLocation } }));
 ```
 
-## Why this works
+Run this once, before the first render. The other Expo permissions still work as before.
 
-Expo's own permission hooks (e.g. `Location.useBackgroundPermissions()`) maintain module-level
-state that can outlive a process and be re-read on the next cold start before the native layer
-responds. This library's hooks never touch that cache: every `check()` and `request()` call
-resolves through the engine adapter, which calls the native Expo function directly. A fresh
-result always reflects the actual system status.
+The hooks and gates need no change. After a restart, `check()` finds `blocked`, and the state becomes
+`blockedPrompt`.
 
-The trade-off: you pay one extra native round-trip on mount (vs. Expo's cached hook returning
-immediately). In practice this is imperceptible and the correctness win is worth it — stale
-`undetermined` reads have cost Expo developers real production bugs.
-
-## Combining with `recheckOnForeground`
-
-Even without the Expo bug, long-lived screens benefit from re-checking on foreground return in
-case the user toggled the permission in Settings mid-session. See the
-[recheck-on-foreground recipe](./recheck-on-foreground.md) for the full semantics.
+`react-native-permissions` 5.5.3 and later remember the request by themselves, so
+`Permissions.LOCATION_ALWAYS` needs no such entry.
 
 ## See also
 
-- [Recheck on foreground](./recheck-on-foreground.md) — general-purpose recipe for the
-  `recheckOnForeground` option.
-- [Engines reference — `createExpoEngine`](../api/engines.md#createexpoengine).
-- Upstream bug: [expo/expo#42084](https://github.com/expo/expo/issues/42084).
+- [Background location](./background-location.md)
+- [Permission changes outside the app](./recheck-on-foreground.md)

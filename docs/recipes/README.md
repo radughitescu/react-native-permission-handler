@@ -1,39 +1,34 @@
 # Recipes
 
-End-to-end solutions to real problems. Each recipe is a copy-pasteable file you can drop into a
-React Native app. Cross-links point to the [API reference](../api/README.md) for deeper details.
+Complete solutions for common features. Each page has code that you can copy, and the details that
+differ between iOS and Android. For every option, see the [API reference](../api/).
 
-## UX flows
+## One permission
 
-- [Limited photo access + upgrade](./limited-photo-upgrade.md) — iOS 14+ partial photo access,
-  detect with `isLimited`, upgrade with `requestFullAccess()` and `renderLimited`.
-- [Limited contacts access + upgrade](./limited-contacts.md) — iOS 18+ partial contacts access,
-  the same `isLimited` + `requestFullAccess()` pattern with contacts copy.
-- [Onboarding permission wall](./onboarding-wall.md) — sequential multi-permission flow with
-  stable `id` keys and `resume()` for settings round-trips.
-- [Voice note composer](./voice-note-composer.md) — inline microphone access using
-  `skipPrePrompt: "android"`.
-- [Speech recognition](./speech-recognition.md) — iOS needs both `MICROPHONE` and
-  `SPEECH_RECOGNITION`; Android needs only `RECORD_AUDIO`. Platform-aware sequential flow.
-- [Imperative camera access](./imperative-camera-access.md) — button-triggered camera permission
-  inside a mid-form flow (KYC, profile photo, ID capture) without unmounting form state.
-- [Location accuracy UI](./location-accuracy.md) — render precise-vs-approximate map and ETA
-  from `result.metadata.locationAccuracy` on iOS 14+ (Expo engine).
+- [Camera access from a button](./imperative-camera-access.md): ask in the middle of a form, without
+  losing what the user has typed.
+- [Voice notes](./voice-note-composer.md): record from a chat, without a pre-prompt.
+- [Limited photo access](./limited-photo-upgrade.md): let the user share more photos.
+- [Limited contacts access](./limited-contacts.md): let the user share more contacts on iOS 18 and
+  later.
+- [Precise or approximate location](./location-accuracy.md): show an area instead of a pin when the
+  location is approximate.
 
-## Platform-specific bundles
+## Several permissions
 
-- [Background location](./background-location.md) — foreground → background location using
-  `Permissions.BUNDLES.LOCATION_BACKGROUND`.
-- [Bluetooth device pairing](./ble-device-pairing.md) — BLE pairing using
-  `Permissions.BUNDLES.BLUETOOTH`.
+- [Several permissions in one flow](./onboarding-wall.md): camera and microphone for a video call.
+- [Background location](./background-location.md): ask in two steps, and meet the rules of both
+  stores.
+- [Speech recognition](./speech-recognition.md): two permissions on iOS, one on Android.
+- [Bluetooth device pairing](./ble-device-pairing.md): the right permissions for every platform and
+  Android version.
 
 ## Reliability and testing
 
-- [Recheck on foreground](./recheck-on-foreground.md) — auto-detect permission changes made in
-  system Settings outside your blocked-prompt flow (`recheckOnForeground: true`).
-- [Stale permission state](./stale-permission-state.md) — work around Expo's cold-start stale
-  `undetermined` bug ([expo/expo#42084](https://github.com/expo/expo/issues/42084)).
-- [Android status normalization](./android-normalization.md) — when and why to enable
-  `normalizeAndroid` and `normalizePhotoLibrary`.
-- [Testing with `createTestingEngine`](./testing-with-testing-engine.md) — unit-testing components
-  and hooks that use this library.
+- [Permission changes outside the app](./recheck-on-foreground.md): notice what the user changes in
+  Settings.
+- [Background location after a restart](./stale-permission-state.md): keep a refusal in mind with
+  `expo-location` on iOS.
+- [Android status normalization](./android-normalization.md): correct the answers of
+  `react-native-permissions`.
+- [Testing](./testing-with-testing-engine.md): test screens without a system dialog.

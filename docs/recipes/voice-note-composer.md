@@ -1,90 +1,104 @@
-# Recipe: inline microphone access (voice note composer)
+# Recipe: voice notes in a chat
 
-**Problem.** Your chat composer has a mic button. When the user taps it, you want to request
-microphone access and start recording as quickly as possible. A full-screen pre-prompt modal feels
-clunky for a single button tap — the user's intent is already crystal clear.
+**Problem.** A chat has a microphone button. The first tap should lead to a recording in as few
+steps as possible, and a second tap after a refusal must not look broken.
 
-**Solution.** Use `skipPrePrompt: "android"` to bypass the pre-prompt on Android only, jumping
-straight from `checking` to `requesting`. On iOS, keep the pre-prompt — iOS has a **one-shot**
-system dialog, so skipping the warm-up can burn the only chance to ever ask.
+**Solution.** Call `request()` from the button. It opens the system dialog directly, and resolves
+with the answer, so the recording can start in the same handler.
 
 ## What you'll use
 
-- [`usePermissionHandler`](../api/use-permission-handler.md) — `skipPrePrompt` and `autoCheck`
-- Your own inline UI (no default modals needed)
+- [`usePermissionHandler`](../api/use-permission-handler.md) with `autoCheck: false`
+- `renderBlockedPrompt` and `ui`, to show the way to Settings inside the composer
 
 ## Code
 
 ```tsx
-import React, { useEffect } from "react";
 import { Button, Text, View } from "react-native";
 import { usePermissionHandler } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
 
-export function VoiceNoteButton({ onStart }: { onStart: () => void }) {
-  const mic = usePermissionHandler({
-    permission: Permissions.MICROPHONE,
+export function VoiceNoteButton({ startRecording }: { startRecording: () => void }) {
+  const microphone = usePermissionHandler({
+    permission: "microphone",
     autoCheck: false,
-    skipPrePrompt: "android",
-    // Keep the pre-prompt on iOS — one-shot dialog
-    prePrompt: {
-      title: "Record voice notes",
-      message: "We need microphone access to record and send voice notes.",
-    },
     blockedPrompt: {
-      title: "Microphone blocked",
-      message: "Enable microphone access in Settings to record voice notes.",
+      title: "Microphone is off",
+      message: "You can turn on microphone access in Settings.",
     },
+    renderBlockedPrompt: ({ config, onOpenSettings, onDismiss }) => (
+      <View>
+        <Text>{config.title}</Text>
+        <Text>{config.message}</Text>
+        <Button title="Open Settings" onPress={onOpenSettings} />
+        <Button title="Not now" onPress={onDismiss} />
+      </View>
+    ),
   });
 
-  useEffect(() => {
-    if (mic.isGranted) onStart();
-  }, [mic.isGranted, onStart]);
-
-  if (mic.state === "prePrompt") {
-    // iOS only — Android skips straight to requesting
-    return (
-      <View>
-        <Text>Record voice notes?</Text>
-        <Button title="Allow microphone" onPress={mic.request} />
-        <Button title="Not now" onPress={mic.dismiss} />
-      </View>
-    );
+  async function record() {
+    const status = await microphone.request();
+    if (status === "granted") startRecording();
   }
 
-  if (mic.state === "blockedPrompt") {
-    return (
-      <View>
-        <Text>Microphone is blocked.</Text>
-        <Button title="Open Settings" onPress={mic.openSettings} />
-      </View>
-    );
-  }
-
-  return <Button title="Hold to record" onPress={mic.check} />;
+  return (
+    <View>
+      {microphone.ui}
+      <Button title="Record a voice note" onPress={record} />
+    </View>
+  );
 }
 ```
 
-## Flow breakdown
+## An explanation on iOS only
 
-1. The user taps "Hold to record". `autoCheck: false` means nothing has happened yet — the button
-   calls `mic.check()` on press.
-2. On Android, after `check()` resolves to `denied`, `skipPrePrompt: "android"` fires `request()`
-   immediately. The OS dialog pops up directly from the button tap — no modal in between.
-3. On iOS, the hook transitions to `prePrompt`, which renders your inline branded explanation. The
-   user taps "Allow", which calls `mic.request()` and fires the one-shot system dialog.
-4. After `granted`, `isGranted` is `true` and the `useEffect` fires `onStart()`.
+iOS shows the dialog once, so you may want to explain the microphone first when your button is only
+an icon. Android gives you a second chance, and an extra step costs more than it brings.
+`skipPrePrompt: "android"` does both: `check()` leads to the pre-prompt on iOS, and straight to the
+dialog on Android.
 
-## Why not `skipPrePrompt: true` on both platforms?
+```tsx
+import { View } from "react-native";
+import {
+  DefaultBlockedPrompt,
+  DefaultPrePrompt,
+  usePermissionHandler,
+} from "react-native-permission-handler";
 
-iOS only shows the system permission dialog **once** in the lifetime of the install. If the user
-denies it, it can never be shown again programmatically — the only path forward is Settings. A
-pre-prompt acts as a warm-up: the user understands what they're saying yes to, which dramatically
-reduces first-time denial rates. `skipPrePrompt: true` (both platforms) is a footgun unless you
-have a very specific reason; `"android"` is the safe default for inline composer flows.
+export function VoiceNoteIcon({ startRecording }: { startRecording: () => void }) {
+  const microphone = usePermissionHandler({
+    permission: "microphone",
+    autoCheck: false,
+    skipPrePrompt: "android",
+    onGrant: startRecording,
+  });
+
+  return (
+    <View>
+      <MicrophoneIcon onPress={microphone.isGranted ? startRecording : microphone.check} />
+      <DefaultPrePrompt
+        visible={microphone.state === "prePrompt"}
+        title="Voice notes"
+        message="The microphone records the voice notes that you send."
+        onConfirm={microphone.request}
+        onCancel={microphone.dismiss}
+      />
+      <DefaultBlockedPrompt
+        visible={microphone.state === "blockedPrompt"}
+        title="Microphone is off"
+        message="You can turn on microphone access in Settings."
+        onOpenSettings={microphone.openSettings}
+        onDismiss={microphone.dismissBlocked}
+      />
+    </View>
+  );
+}
+```
+
+**Gotcha:** `onGrant` runs once per grant. A `check()` that finds the same access again does not call
+it, so the button starts later recordings itself.
 
 ## See also
 
-- [`skipPrePrompt` in the API reference](../api/use-permission-handler.md#permissionhandlerconfig)
-- [Onboarding wall recipe](./onboarding-wall.md) for the opposite extreme: explicit, sequential,
-  pre-prompt-heavy flow.
+- [Camera access from a button](./imperative-camera-access.md), for what happens after a refusal
+- [Speech recognition](./speech-recognition.md), which needs a second permission on iOS
+- [Permission requests and App Review](../guides/app-review.md)

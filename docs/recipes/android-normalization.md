@@ -1,84 +1,80 @@
 # Recipe: Android status normalization
 
-**Problem.** `react-native-permissions` sometimes returns Android permission statuses that don't
-match what the user experienced. Three examples from production apps:
+**Problem.** Android does not tell an app whether the user refused a permission for good.
+`react-native-permissions` passes on what the system says, and that leads to three surprises:
 
-1. On Android API < 33, `POST_NOTIFICATIONS` returns `denied` even though notifications are
-   effectively granted at runtime (the permission didn't exist pre-Android-13).
-2. When the user swipes away the system permission dialog without choosing, some Android versions
-   report `blocked` instead of `denied` — causing your app to immediately push a "go to Settings"
-   modal even though the user could still be asked again.
-3. After the user denies `POST_NOTIFICATIONS` via the system dialog, subsequent `check()` calls
-   return `denied` instead of `blocked`, hiding the fact that the user already chose.
+1. A user who closes the dialog without an answer is reported as `blocked`, although the dialog can
+   be shown again.
+2. After the user has turned off notifications for good, a check still says `denied`.
+3. Before Android 13, a check of the constant `android.permission.POST_NOTIFICATIONS` says
+   `denied` or `unavailable`, although no permission is needed.
 
-**Solution.** Enable `normalizeAndroid: true` when creating the RNP engine. The normalization is
-opt-in because it is heuristic-based — apps that have already worked around these quirks manually
-should not flip both layers on.
+**Solution.** Create the engine with `normalizeAndroid: true`.
 
-## Enabling
+## Do you need it?
+
+The hooks and the gate already handle a dialog that was closed without an answer, with every engine.
+Turn the option on when at least one of these is true:
+
+- You call the engine yourself, without the hooks.
+- You want the prompt for Settings right away when the user has turned off notifications in this
+  session.
+- You ask for the constant `android.permission.POST_NOTIFICATIONS`. The name `"notifications"` works
+  without the option.
+
+It has no effect on iOS and on Expo modules.
+
+## What you'll use
+
+- [`createRNPEngine`](../api/engines.md#creaternpengine)
+- [`setDefaultEngine`](../api/engines.md#which-engine-is-used)
+
+## Code
 
 ```ts
-import { createRNPEngine } from "react-native-permission-handler/rnp";
 import { setDefaultEngine } from "react-native-permission-handler";
+import { createRNPEngine } from "react-native-permission-handler/rnp";
 
-setDefaultEngine(
-  createRNPEngine({
-    normalizeAndroid: true,
-    normalizePhotoLibrary: true,
-  }),
-);
+setDefaultEngine(createRNPEngine({ normalizeAndroid: true }));
 ```
 
-## What `normalizeAndroid` does
+## What it changes
 
-The normalization engine applies three heuristics to every Android `check()` and `request()`:
+| Answer of `react-native-permissions` | With `normalizeAndroid` |
+|--------------------------------------|-------------------------|
+| `blocked`, after the first dialog for a permission since the app started | `denied` |
+| `denied` from a check of notifications, after a request ended in `blocked` | `blocked` |
+| Any, for `android.permission.POST_NOTIFICATIONS` before Android 13 | `granted` |
 
-| Fix | Trigger | Effect |
-|-----|---------|--------|
-| Pre-Android-13 notifications | `POST_NOTIFICATIONS` + `denied` + API level < 33 | Rewrite to `granted`. Runtime notifications permission didn't exist before API 33, so the OS was effectively always granted. |
-| Dialog-dismiss misreport | `request()` returns `blocked` with fewer than 2 prior requests | Rewrite to `denied`. Android only auto-blocks after 2 explicit denials, so an early `blocked` is almost certainly a dismiss. |
-| Stale notifications `check` | `POST_NOTIFICATIONS` + `denied` from `check()` + the last `request()` returned `blocked` | Rewrite to `blocked`. The engine caches the last `request()` result and replays it when `check()` lies. |
+An answer within one second counts as given without a dialog. A `blocked` answer then stays
+`blocked`.
 
-All three are scoped to Android only — the normalization function is a no-op on iOS.
+**Gotcha:** the first rule also covers a user who refuses for the second time, when the first time
+was before a restart. The status is `denied`, and the next request ends in `blocked`.
 
-## What `normalizePhotoLibrary` does
+## Photo library on iOS
 
-On iOS, the photo library permission occasionally returns `unavailable` in edge cases where the
-user could still recover access through Settings (corrupted privacy state after certain iOS
-upgrades, or after the user toggles photo library off then on). With
-`normalizePhotoLibrary: true`, those `unavailable` results get rewritten to `blocked`, so the
-library runs the standard recovery flow (blocked prompt → open Settings → re-check) instead of
-treating the permission as permanently dead.
+`normalizePhotoLibrary` is a separate option for iOS. It reports `blocked` instead of `unavailable`
+for `Permissions.PHOTO_LIBRARY` and `Permissions.PHOTO_LIBRARY_ADD_ONLY`, so the user gets the way
+to Settings when iOS restricts access to photos.
 
-The fix only applies to `PHOTO_LIBRARY` and `PHOTO_LIBRARY_ADD_ONLY`. All other `unavailable`
-results stay unchanged.
+```ts
+setDefaultEngine(createRNPEngine({ normalizePhotoLibrary: true }));
+```
 
-## When to turn these on
+## Requests that never end
 
-Turn **`normalizeAndroid`** on if:
+Some versions of React Native can lose the answer to a request on Android 16
+([react-native#53887](https://github.com/react/react-native/issues/53887), fixed in 0.80.3, 0.81.5,
+and 0.83.0). On Android 16 and later, a request therefore ends after five seconds without an answer.
+The time during which a dialog is open does not count. The state becomes `blockedPrompt`, and
+`onTimeout` runs.
 
-- You target Android 13+ and want consistent `POST_NOTIFICATIONS` state.
-- You've seen "blocked" bug reports from users who just dismissed the dialog once.
-- You haven't already written your own Android status workarounds around this library.
+This works without `normalizeAndroid` and with every engine. Change the time with
+[`requestTimeout`](../api/use-permission-handler.md#permissionhandlerconfig), or turn it off with
+`requestTimeout: 0`.
 
-Turn **`normalizePhotoLibrary`** on if:
+## See also
 
-- You've seen users permanently stuck on a photo-picker feature after a clean reinstall.
-- You'd rather the blocked-prompt recovery run than the permission disappear.
-
-## When to leave them off
-
-- You maintain your own compatibility layer and don't want two layers fighting.
-- You're on an older Android target where the heuristics don't apply.
-- You're writing tests that verify raw RNP behavior (inject a `createTestingEngine` instead, see
-  the [testing recipe](./testing-with-testing-engine.md)).
-
-## Android 16 hang recovery
-
-Independent of `normalizeAndroid`, the library applies a **5 s default `requestTimeout`** on
-Android 16 (API 36+) automatically, routing to `blockedPrompt` with an `onTimeout` callback on
-expiry. This recovers from the known `requestPermissions` hang bug; you can override it per-hook
-by passing an explicit `requestTimeout` value (including `0` to disable).
-
-See the [`usePermissionHandler` reference](../api/use-permission-handler.md#permissionhandlerconfig)
-for details on `requestTimeout` and `onTimeout`.
+- [What happens after a refusal](../api/use-permission-handler.md#after-a-refusal)
+- [Permission changes outside the app](./recheck-on-foreground.md)
