@@ -1,71 +1,62 @@
-import * as Audio from "expo-audio";
+import * as ExpoAudio from "expo-audio";
 import * as Brightness from "expo-brightness";
-import * as Calendar from "expo-calendar";
-import { Camera } from "expo-camera";
+import * as ExpoCalendar from "expo-calendar";
+import * as ExpoCamera from "expo-camera";
 import * as Cellular from "expo-cellular";
-import * as Contacts from "expo-contacts";
-import * as ImagePicker from "expo-image-picker";
-import * as Location from "expo-location";
-import * as MediaLibrary from "expo-media-library";
-import * as Notifications from "expo-notifications";
-import * as ScreenCapture from "expo-screen-capture";
-import { Accelerometer, Pedometer } from "expo-sensors";
-import * as Tracking from "expo-tracking-transparency";
-import { createExpoEngine } from "react-native-permission-handler/expo";
+import * as ExpoContacts from "expo-contacts";
+import * as ExpoImagePicker from "expo-image-picker";
+import * as ExpoLocation from "expo-location";
+import * as ExpoMediaLibrary from "expo-media-library";
+import * as ExpoNotifications from "expo-notifications";
+import * as ExpoSensors from "expo-sensors";
+import * as ExpoSpeech from "expo-speech-recognition";
+import * as ExpoTracking from "expo-tracking-transparency";
+import type { ExpoPermission, ExpoPermissionResponse } from "react-native-permission-handler";
 
-export const engine = createExpoEngine({
-  permissions: {
-    camera: {
-      get: Camera.getCameraPermissionsAsync,
-      request: Camera.requestCameraPermissionsAsync,
-    },
-    microphone: {
-      get: Camera.getMicrophonePermissionsAsync,
-      request: Camera.requestMicrophonePermissionsAsync,
-    },
-    imagePickerCamera: {
-      get: ImagePicker.getCameraPermissionsAsync,
-      request: ImagePicker.requestCameraPermissionsAsync,
-    },
-    imagePickerMediaLibrary: {
-      get: ImagePicker.getMediaLibraryPermissionsAsync,
-      request: ImagePicker.requestMediaLibraryPermissionsAsync,
-    },
-    audioRecording: {
-      get: Audio.getRecordingPermissionsAsync,
-      request: Audio.requestRecordingPermissionsAsync,
-    },
-    locationForeground: {
-      get: Location.getForegroundPermissionsAsync,
-      request: Location.requestForegroundPermissionsAsync,
-    },
-    locationBackground: {
-      get: Location.getBackgroundPermissionsAsync,
-      request: Location.requestBackgroundPermissionsAsync,
-    },
-    calendar: {
-      get: Calendar.getCalendarPermissions,
-      request: Calendar.requestCalendarPermissions,
-    },
-    reminders: {
-      get: Calendar.getRemindersPermissions,
-      request: Calendar.requestRemindersPermissions,
-    },
-    tracking: {
-      get: Tracking.getTrackingPermissionsAsync,
-      request: Tracking.requestTrackingPermissionsAsync,
-    },
-    accelerometer: Accelerometer,
-    brightness: Brightness,
-    cellular: Cellular,
-    contacts: Contacts,
-    mediaLibrary: MediaLibrary,
-    notifications: Notifications,
-    pedometer: Pedometer,
-    screenCapture: ScreenCapture,
-  },
-  fullAccessPickers: {
-    contacts: Contacts.Contact.presentAccessPicker,
-    mediaLibrary: MediaLibrary.presentPermissionsPicker,
-  },
-});
+type Ask = () => Promise<ExpoPermissionResponse>;
+
+export const functions: readonly Ask[] = [
+  ExpoAudio.getRecordingPermissionsAsync,
+  ExpoAudio.requestRecordingPermissionsAsync,
+  ExpoCalendar.getCalendarPermissions,
+  ExpoCalendar.requestCalendarPermissions,
+  ExpoCalendar.getRemindersPermissions,
+  ExpoCalendar.requestRemindersPermissions,
+  ExpoCamera.Camera.getCameraPermissionsAsync,
+  ExpoCamera.Camera.requestCameraPermissionsAsync,
+  ExpoCamera.Camera.getMicrophonePermissionsAsync,
+  ExpoCamera.Camera.requestMicrophonePermissionsAsync,
+  ExpoContacts.getPermissionsAsync,
+  ExpoContacts.requestPermissionsAsync,
+  ExpoImagePicker.getCameraPermissionsAsync,
+  ExpoImagePicker.requestCameraPermissionsAsync,
+  ExpoImagePicker.getMediaLibraryPermissionsAsync,
+  ExpoImagePicker.requestMediaLibraryPermissionsAsync,
+  ExpoLocation.getForegroundPermissionsAsync,
+  ExpoLocation.requestForegroundPermissionsAsync,
+  ExpoLocation.getBackgroundPermissionsAsync,
+  ExpoLocation.requestBackgroundPermissionsAsync,
+  ExpoMediaLibrary.getPermissionsAsync,
+  ExpoMediaLibrary.requestPermissionsAsync,
+  ExpoNotifications.getPermissionsAsync,
+  ExpoNotifications.requestPermissionsAsync,
+  ExpoSensors.Pedometer.getPermissionsAsync,
+  ExpoSensors.Pedometer.requestPermissionsAsync,
+  ExpoSpeech.ExpoSpeechRecognitionModule.getMicrophonePermissionsAsync,
+  ExpoSpeech.ExpoSpeechRecognitionModule.requestMicrophonePermissionsAsync,
+  ExpoSpeech.ExpoSpeechRecognitionModule.getSpeechRecognizerPermissionsAsync,
+  ExpoSpeech.ExpoSpeechRecognitionModule.requestSpeechRecognizerPermissionsAsync,
+  ExpoTracking.getTrackingPermissionsAsync,
+  ExpoTracking.requestTrackingPermissionsAsync,
+];
+
+export const pickers: readonly (() => Promise<unknown>)[] = [
+  ExpoContacts.Contact.presentAccessPicker,
+  ExpoMediaLibrary.presentPermissionsPicker,
+];
+
+export const ownPermissions: readonly ExpoPermission[] = [
+  { name: "brightness", expoModule: Brightness },
+  { name: "cellular", expoModule: Cellular },
+  { name: "accelerometer", expoModule: ExpoSensors.Accelerometer },
+];

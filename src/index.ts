@@ -1,31 +1,26 @@
+export { usePermission } from "./ui/use-permission";
+export { PermissionGate } from "./ui/permission-gate";
+export type { PermissionGateProps } from "./ui/permission-gate";
+export { configurePermissions } from "./flow/config";
+export { checkPermission, requestPermission } from "./flow/actions";
 export type {
-  BlockedPromptConfig,
-  HookBlockedPromptRenderProps,
-  HookPrePromptRenderProps,
-  MultiPermissionEntry,
-  MultiPermissionHandler,
-  MultiplePermissionsConfig,
-  MultiplePermissionsResult,
-  PermissionCallbacks,
-  PermissionEngine,
-  PermissionFlowEvent,
-  PermissionFlowState,
-  PermissionHandlerConfig,
-  PermissionHandlerResult,
-  PermissionMetadata,
+  AnyPermission,
+  CheckedStatus,
+  CustomPermission,
+  ExpoPermission,
+  ExpoPermissionModule,
+  ExpoPermissionResponse,
+  KnownPermission,
+  NameOf,
+  NativePermission,
+  Permission,
+  PermissionEvent,
+  PermissionName,
+  PermissionOptions,
   PermissionStatus,
-  PrePromptConfig,
+  PermissionsConfig,
+  PrePromptOptions,
+  PromptOptions,
+  PromptProps,
+  PromptTexts,
 } from "./types";
-
-export { setDefaultEngine } from "./engines/resolve";
-export { transition } from "./core/state-machine";
-export { usePermissionHandler } from "./hooks/use-permission-handler";
-export { useMultiplePermissions } from "./hooks/use-multiple-permissions";
-export { PermissionGate } from "./components/permission-gate";
-export type { PermissionGateProps } from "./components/permission-gate";
-export { DefaultPrePrompt } from "./components/default-pre-prompt";
-export type { DefaultPrePromptProps } from "./components/default-pre-prompt";
-export { DefaultBlockedPrompt } from "./components/default-blocked-prompt";
-export type { DefaultBlockedPromptProps } from "./components/default-blocked-prompt";
-export { LimitedUpgradePrompt } from "./components/limited-upgrade-prompt";
-export type { LimitedUpgradePromptProps } from "./components/limited-upgrade-prompt";

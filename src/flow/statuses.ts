@@ -1,0 +1,149 @@
+import {
+  type Knowledge,
+  NOTHING_KNOWN,
+  afterAnswer,
+  afterCheck,
+  afterReturn,
+  conditionOf,
+  statusOf,
+} from "../core/knowledge";
+import type { Condition } from "../core/next-step";
+import type { SystemStep } from "../system/system";
+import { reportMistake } from "../system/warn-once";
+import type { CheckedStatus, PermissionStatus } from "../types";
+import { emit } from "./config";
+import { onReturnToForeground, watchForeground } from "./foreground";
+
+export const LONGEST_SILENCE_MS = 5_000;
+export const FASTEST_HUMAN_ACTION_MS = 1_000;
+
+interface Entry {
+  step: SystemStep;
+  knowledge: Knowledge;
+  knownSince: number;
+}
+
+const entries = new Map<string, Entry>();
+const listeners = new Set<() => void>();
+let lastMoment = 0;
+let stopListeningToReturns: (() => void) | null = null;
+
+function nextMoment(): number {
+  lastMoment += 1;
+  return lastMoment;
+}
+
+function entryFor(step: SystemStep): Entry {
+  const entry = entries.get(step.id) ?? { step, knowledge: NOTHING_KNOWN, knownSince: 0 };
+  entry.step = step;
+  entries.set(step.id, entry);
+  return entry;
+}
+
+function isCheckCertain(step: SystemStep): boolean {
+  return step.dialogProof !== "time";
+}
+
+function notify(): void {
+  for (const listener of [...listeners]) listener();
+}
+
+function learn(entry: Entry, knowledge: Knowledge): void {
+  const { step } = entry;
+  if (entries.get(step.id) !== entry) return;
+  const earlierStatus = statusOfStep(step.id);
+  const earlierCondition = conditionOfStep(step.id);
+  entry.knowledge = knowledge;
+
+  const status = statusOfStep(step.id);
+  if (status === earlierStatus && conditionOfStep(step.id) === earlierCondition) return;
+  if (status !== earlierStatus && earlierStatus !== "unknown") {
+    emit({ type: "statusChanged", permissions: [step.name], status });
+  }
+  notify();
+}
+
+export function statusOfStep(id: string): PermissionStatus {
+  const entry = entries.get(id);
+  return entry ? statusOf(entry.knowledge, isCheckCertain(entry.step)) : "unknown";
+}
+
+export function conditionOfStep(id: string): Condition {
+  const entry = entries.get(id);
+  return entry ? conditionOf(entry.knowledge, isCheckCertain(entry.step)) : "askable";
+}
+
+export function wasRefused(id: string): boolean {
+  return entries.get(id)?.knowledge.wasRefused ?? false;
+}
+
+export function learnAnswer(step: SystemStep, status: CheckedStatus, sawDialog: boolean): void {
+  const entry = entryFor(step);
+  entry.knownSince = nextMoment();
+  learn(entry, afterAnswer(entry.knowledge, status, sawDialog));
+}
+
+function checkStep(step: SystemStep): Promise<void> {
+  const entry = entryFor(step);
+  const startedAt = nextMoment();
+
+  return new Promise((resolve) => {
+    const fail = (error: unknown) => {
+      reportMistake("package-failed", `Checking "${step.name}" failed.`, error);
+      if (entry.knowledge.reported === null) learn(entry, afterCheck(entry.knowledge, "denied"));
+      end();
+    };
+    const watch = watchForeground(LONGEST_SILENCE_MS, () =>
+      fail(new Error("The system did not answer.")),
+    );
+    const end = () => {
+      watch.stop();
+      resolve();
+    };
+    const receive = (status: CheckedStatus) => {
+      if (startedAt > entry.knownSince) {
+        entry.knownSince = startedAt;
+        learn(entry, afterCheck(entry.knowledge, status));
+      }
+      end();
+    };
+    const status = step.check();
+    if (status === "unknown") end();
+    else if (typeof status === "string") receive(status);
+    else status.then(receive, fail);
+  });
+}
+
+export async function checkSteps(steps: readonly SystemStep[]): Promise<void> {
+  await Promise.all(steps.map(checkStep));
+}
+
+export async function refreshStatuses(): Promise<void> {
+  await checkSteps([...entries.values()].map((entry) => entry.step));
+}
+
+async function handleReturn(awayMs: number): Promise<void> {
+  await refreshStatuses();
+  if (awayMs < FASTEST_HUMAN_ACTION_MS) return;
+  for (const entry of entries.values()) learn(entry, afterReturn(entry.knowledge));
+}
+
+function listenToReturns(): void {
+  stopListeningToReturns?.();
+  stopListeningToReturns = listeners.size > 0 ? onReturnToForeground(handleReturn) : null;
+}
+
+export function subscribeToStatuses(listener: () => void): () => void {
+  listeners.add(listener);
+  if (listeners.size === 1) listenToReturns();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) listenToReturns();
+  };
+}
+
+export function forgetStatuses(): void {
+  entries.clear();
+  listenToReturns();
+  notify();
+}

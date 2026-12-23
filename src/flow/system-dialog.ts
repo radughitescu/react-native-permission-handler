@@ -1,0 +1,101 @@
+import { hasAccess } from "../core/status";
+import type { SystemAnswer, SystemStep } from "../system/system";
+import { giveHint, reportMistake } from "../system/warn-once";
+import type { CheckedStatus } from "../types";
+import { emit } from "./config";
+import { watchForeground, whenActive } from "./foreground";
+import {
+  FASTEST_HUMAN_ACTION_MS,
+  LONGEST_SILENCE_MS,
+  checkSteps,
+  learnAnswer,
+  statusOfStep,
+  wasRefused,
+} from "./statuses";
+
+export interface DialogResult {
+  status: CheckedStatus;
+  sawDialog: boolean;
+}
+
+function explainMissingDialog({ id, name, manifestNames }: SystemStep): void {
+  if (manifestNames.length === 0 || wasRefused(id)) return;
+  giveHint(
+    "no-dialog-on-android",
+    `Android answered the request for "${name}" without a dialog. If you have not refused it before, AndroidManifest.xml lacks ${manifestNames.join(" or ")}.`,
+  );
+}
+
+function request(step: SystemStep, onSilence: () => void): Promise<DialogResult | null> {
+  const { id, name, dialogProof, mayTakeLong } = step;
+  const isAndroid = dialogProof === "time";
+  const askedAt = Date.now();
+  let isOver = false;
+
+  return new Promise((resolve) => {
+    const end = (result: DialogResult | null) => {
+      if (isOver) return;
+      isOver = true;
+      watch.stop();
+      resolve(result);
+    };
+
+    const conclude = (status: CheckedStatus, sawDialog: boolean) => {
+      if (isOver) return;
+      if (sawDialog) emit({ type: "dialogAnswered", permissions: [name], status });
+      else if (status === "blocked") explainMissingDialog(step);
+      learnAnswer(step, status, sawDialog);
+      end({ status, sawDialog });
+    };
+
+    const didDialogAppear = () => {
+      if (isAndroid) return Date.now() - askedAt >= FASTEST_HUMAN_ACTION_MS;
+      return dialogProof === "status" || watch.wasAway();
+    };
+
+    const findAccess = async (): Promise<CheckedStatus | null> => {
+      await checkSteps([step]);
+      const status = statusOfStep(id);
+      return hasAccess(status) ? status : null;
+    };
+
+    const handleSilence = async () => {
+      onSilence();
+      const wasAway = watch.wasAway();
+      if (mayTakeLong || (wasAway && !isAndroid)) return;
+
+      const found = await findAccess();
+      if (found) return conclude(found, wasAway);
+      if (isAndroid) return conclude(wasAway ? "denied" : "blocked", wasAway);
+      if (isOver) return;
+      reportMistake(
+        "no-answer-on-ios",
+        `iOS showed no dialog for "${name}" and gave no answer. Check that Info.plist has the usage text of this permission.`,
+      );
+      end({ status: "denied", sawDialog: false });
+    };
+
+    const receive = async ({ status, sawDialog = didDialogAppear() }: SystemAnswer) => {
+      if (isOver) return checkSteps([step]);
+      watch.stop();
+      const found = hasAccess(status) ? status : await findAccess();
+      conclude(found ?? status, sawDialog);
+    };
+
+    const fail = async (error: unknown) => {
+      reportMistake("package-failed", `Requesting "${name}" failed.`, error);
+      watch.stop();
+      const sawDialog = didDialogAppear();
+      const found = await findAccess();
+      if (found) conclude(found, sawDialog);
+      else end(null);
+    };
+
+    const watch = watchForeground(LONGEST_SILENCE_MS, handleSilence);
+    step.request().then(receive, fail);
+  });
+}
+
+export function askSystem(step: SystemStep, onSilence: () => void): Promise<DialogResult | null> {
+  return whenActive(() => request(step, onSilence));
+}

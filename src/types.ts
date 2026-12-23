@@ -1,282 +1,126 @@
-export type PermissionStatus = "granted" | "denied" | "blocked" | "limited" | "unavailable";
+import type { ReactNode } from "react";
+import type { ColorValue } from "react-native";
 
-/**
- * Engine-specific metadata captured alongside the `PermissionStatus`.
- *
- * The shape is intentionally tight: a new field is only added when there
- * is a concrete engine + use case that needs it. Do not treat this as an
- * open-ended bag of strings.
- */
-export interface PermissionMetadata {
-  locationAccuracy?: "full" | "reduced";
-}
-
-/**
- * The pluggable permission engine interface.
- * Implement this to use a custom permissions backend.
- */
-export interface PermissionEngine {
-  check(permission: string): Promise<PermissionStatus>;
-  request(permission: string): Promise<PermissionStatus>;
-  openSettings(permission?: string): Promise<void>;
-  requestFullAccess?(permission: string): Promise<PermissionStatus>;
-  /**
-   * Return the current engine-specific metadata snapshot. Optional —
-   * engines that have nothing to report simply don't implement this.
-   * The hook calls it on every render and exposes the result via
-   * `PermissionHandlerResult.metadata`.
-   */
-  getMetadata?(): PermissionMetadata;
-}
-
-/**
- * States of the permission flow state machine.
- */
-export type PermissionFlowState =
-  | "idle"
-  | "checking"
-  | "prePrompt"
-  | "requesting"
+export type PermissionStatus =
+  | "unknown"
   | "granted"
   | "limited"
   | "denied"
   | "blocked"
-  | "blockedPrompt"
-  | "openingSettings"
-  | "recheckingAfterSettings"
   | "unavailable";
 
-/**
- * Events that drive state transitions.
- */
-export type PermissionFlowEvent =
-  | { type: "CHECK" }
-  | { type: "CHECK_RESULT"; status: PermissionStatus }
-  | { type: "PRE_PROMPT_CONFIRM" }
-  | { type: "PRE_PROMPT_DISMISS" }
-  | { type: "REQUEST" }
-  | { type: "REQUEST_RESULT"; status: PermissionStatus; justDenied?: boolean }
-  | { type: "BLOCKED_PROMPT_DISMISS" }
-  | { type: "RESET" }
-  | { type: "OPEN_SETTINGS" }
-  | { type: "SETTINGS_RETURN" }
-  | { type: "RECHECK_RESULT"; status: PermissionStatus }
-  | { type: "SYNC"; status: PermissionStatus; justDenied?: boolean }
-  | { type: "REFRESH" };
+export type KnownPermission =
+  | "camera"
+  | "microphone"
+  | "photos"
+  | "photosAddOnly"
+  | "videos"
+  | "contacts"
+  | "calendar"
+  | "calendarWriteOnly"
+  | "reminders"
+  | "location"
+  | "backgroundLocation"
+  | "notifications"
+  | "bluetooth"
+  | "motion"
+  | "speechRecognition"
+  | "tracking";
 
-/**
- * Configuration for the pre-prompt modal.
- */
-export interface PrePromptConfig {
+export type NativePermission = `${string}.permission.${string}`;
+
+export type PermissionName = KnownPermission | NativePermission;
+
+export type CheckedStatus = Exclude<PermissionStatus, "unknown">;
+
+export interface CustomPermission {
+  name: string;
+  check: () => Promise<CheckedStatus>;
+  request: () => Promise<CheckedStatus>;
+}
+
+export interface ExpoPermissionResponse {
+  status: string;
+  canAskAgain: boolean;
+  accessPrivileges?: "all" | "limited" | "none";
+  ios?: object;
+  android?: object;
+}
+
+export interface ExpoPermissionModule {
+  getPermissionsAsync: () => Promise<ExpoPermissionResponse>;
+  requestPermissionsAsync: () => Promise<ExpoPermissionResponse>;
+}
+
+export interface ExpoPermission {
+  name: string;
+  expoModule: ExpoPermissionModule;
+}
+
+export type AnyPermission = PermissionName | CustomPermission | ExpoPermission;
+
+export type NameOf<P extends AnyPermission> = P extends string
+  ? P
+  : P extends { name: infer Name extends string }
+    ? Name
+    : never;
+
+export interface PromptTexts {
   title: string;
   message: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  cancelable?: boolean;
+  confirmLabel: string;
+  dismissLabel: string;
 }
 
-/**
- * Configuration for the blocked-prompt modal.
- */
-export interface BlockedPromptConfig {
-  title: string;
-  message: string;
-  settingsLabel?: string;
-  dismissLabel?: string;
+export interface PromptProps extends PromptTexts {
+  permissions: readonly string[];
+  confirm: () => void;
+  dismiss: () => void;
 }
 
-/**
- * Callbacks for analytics and side effects.
- */
-export interface PermissionCallbacks {
-  onGrant?: () => void;
-  onDeny?: () => void;
-  onBlock?: () => void;
-  onSettingsReturn?: (granted: boolean) => void;
+export interface PromptOptions extends Partial<PromptTexts> {
+  render?: (prompt: PromptProps) => ReactNode;
 }
 
-/**
- * Props passed to a hook-level pre-prompt render function.
- */
-export interface HookPrePromptRenderProps {
-  config: PrePromptConfig;
-  onConfirm: () => void;
-  onCancel: () => void;
+export type PrePromptOptions = PromptOptions &
+  (Pick<PromptTexts, "title" | "message"> | Required<Pick<PromptOptions, "render">>);
+
+export interface PermissionOptions {
+  prePrompt?: PrePromptOptions | false;
+  blockedPrompt?: PromptOptions | false;
 }
 
-/**
- * Props passed to a hook-level blocked-prompt render function.
- */
-export interface HookBlockedPromptRenderProps {
-  config: BlockedPromptConfig;
-  onOpenSettings: () => void;
-  onDismiss: () => void;
-}
-
-// We avoid importing `ReactNode` directly in `types.ts` to keep this file
-// framework-agnostic; consumers of the config can use React's `ReactNode`.
-// biome-ignore lint/suspicious/noExplicitAny: intentional ReactNode substitute
-type RenderNode = any;
-
-/**
- * Configuration for usePermissionHandler.
- */
-export interface PermissionHandlerConfig extends PermissionCallbacks {
-  permission: string;
-  engine?: PermissionEngine;
-  prePrompt?: PrePromptConfig;
-  blockedPrompt?: BlockedPromptConfig;
-  autoCheck?: boolean;
-  recheckOnForeground?: boolean;
-  requestTimeout?: number;
-  onTimeout?: () => void;
-  debug?: boolean | ((msg: string) => void);
-  /**
-   * Optional pre-prompt render function for imperative hook-driven flows
-   * (KYC camera, inline composers, etc.) that want full UI control without
-   * wrapping the hook in a `PermissionGate`. When provided, the hook result
-   * exposes a computed `ui` node that renders this function while `state`
-   * is `"prePrompt"` and `null` otherwise. Requires `prePrompt` config to
-   * actually emit anything.
-   */
-  renderPrePrompt?: (props: HookPrePromptRenderProps) => RenderNode;
-  /**
-   * Optional blocked-prompt render function, analogous to `renderPrePrompt`.
-   * Applied when `state` is `"blockedPrompt"`. Requires `blockedPrompt`
-   * config to actually emit anything.
-   */
-  renderBlockedPrompt?: (props: HookBlockedPromptRenderProps) => RenderNode;
-  /**
-   * Skip the pre-prompt state and transition checking → requesting directly
-   * on denied status. Useful for composer/inline-action flows (voice notes,
-   * camera button in chat) where a pre-prompt is redundant.
-   *
-   * - `true`: always skip (WARNING: on iOS, burns the one-shot system dialog
-   *   without user warm-up — high risk of permanent denial).
-   * - `"android"`: skip only on Android (Android allows 2 dialog attempts, so
-   *   this is safer than `true`).
-   * - `false` / omitted: never skip (default, safest UX).
-   */
-  skipPrePrompt?: boolean | "android";
-}
-
-/**
- * Return type of usePermissionHandler.
- */
-export interface PermissionHandlerResult {
-  state: PermissionFlowState;
-  nativeStatus: PermissionStatus | null;
+export interface Permission<Name extends string = string> {
+  status: PermissionStatus;
+  statuses: Readonly<Record<Name, PermissionStatus>>;
   isGranted: boolean;
-  isLimited: boolean;
-  isDenied: boolean;
-  isBlocked: boolean;
-  isChecking: boolean;
-  isUnavailable: boolean;
-  request: () => Promise<PermissionStatus>;
+  prompt: ReactNode;
+  request: () => Promise<boolean>;
   check: () => Promise<PermissionStatus>;
-  dismiss: () => void;
-  dismissBlocked: () => void;
-  openSettings: () => void;
-  reset: () => void;
-  requestFullAccess: () => Promise<PermissionStatus>;
-  /**
-   * Unlike `check()`, `refresh()` goes straight to `engine.request()` so the
-   * native layer re-evaluates. From terminal states (`granted`, `limited`,
-   * `denied`, `blocked`, `unavailable`) the hook transitions to `requesting`.
-   * From non-terminal states (mid-flow) `refresh()` is a no-op that returns
-   * the current native status unchanged.
-   *
-   * Returns the new `PermissionStatus` after the request completes.
-   */
-  refresh: () => Promise<PermissionStatus>;
-  /**
-   * Engine-specific metadata captured alongside the current native status.
-   * Populated when the resolved engine implements `getMetadata()`. Always
-   * present on the result (even when empty) so consumers don't have to
-   * null-check the top-level field. See `PermissionMetadata` for the
-   * available fields.
-   */
-  metadata: PermissionMetadata;
-  /**
-   * Computed React node that renders the config's `renderPrePrompt` or
-   * `renderBlockedPrompt` function for the current state, or `null` when the
-   * state does not match a configured render prop. Lets imperative hook
-   * users get render-prop ergonomics without wrapping in `PermissionGate`:
-   *
-   * ```tsx
-   * const camera = usePermissionHandler({
-   *   permission: Permissions.CAMERA,
-   *   prePrompt: { ... },
-   *   renderPrePrompt: ({ onConfirm, onCancel }) => <MyCustomModal ... />,
-   * });
-   * return <View>{camera.ui}{otherUi}</View>;
-   * ```
-   */
-  ui: RenderNode | null;
+  openSettings: () => Promise<void>;
+  requestMore: () => Promise<void>;
 }
 
-/**
- * Configuration for a single permission within useMultiplePermissions.
- */
-export interface MultiPermissionEntry extends PermissionCallbacks {
-  /**
-   * Optional stable identifier used as the key in `statuses` and `handlers`
-   * records. When omitted, the permission string is used as the key.
-   * Enables platform-agnostic row rendering without Platform.select at call sites.
-   */
-  id?: string;
-  permission: string;
-  prePrompt: PrePromptConfig;
-  blockedPrompt: BlockedPromptConfig;
+export interface PermissionEvent {
+  type:
+    | "prePromptShown"
+    | "prePromptConfirmed"
+    | "prePromptDismissed"
+    | "dialogAnswered"
+    | "blockedPromptShown"
+    | "blockedPromptDismissed"
+    | "settingsOpened"
+    | "statusChanged";
+  permissions: readonly string[];
+  status: PermissionStatus;
 }
 
-/**
- * Configuration for useMultiplePermissions.
- */
-export interface MultiplePermissionsConfig {
-  permissions: MultiPermissionEntry[];
-  strategy: "sequential" | "parallel";
-  engine?: PermissionEngine;
-  autoCheck?: boolean;
-  requestTimeout?: number;
-  onTimeout?: () => void;
-  debug?: boolean | ((msg: string) => void);
-  onAllGranted?: () => void;
-}
-
-/**
- * Per-permission action handlers within useMultiplePermissions.
- */
-export interface MultiPermissionHandler {
-  state: PermissionFlowState;
-  request: () => Promise<PermissionStatus>;
-  dismiss: () => void;
-  dismissBlocked: () => void;
-  openSettings: () => void;
-}
-
-/**
- * Return type of useMultiplePermissions.
- */
-export interface MultiplePermissionsResult {
-  statuses: Record<string, PermissionFlowState>;
-  /**
-   * True only when the permission list is non-empty and every entry is
-   * granted or limited. Empty lists intentionally return false so that
-   * dynamically-built permission arrays never render protected UI
-   * without actually granting any permission.
-   */
-  allGranted: boolean;
-  handlers: Record<string, MultiPermissionHandler>;
-  activePermission: string | null;
-  blockedPermissions: string[];
-  request: () => void;
-  reset: () => void;
-  /**
-   * Resume a stopped sequential flow. Rebuilds the pending queue from
-   * entries that are not granted, limited, or unavailable, and starts the
-   * first one. No-op in parallel mode or when nothing is pending.
-   * Unlike `request()`, this does not re-check already-granted permissions.
-   */
-  resume: () => void;
+export interface PermissionsConfig {
+  prePrompt?: PromptOptions | ((permissions: readonly string[]) => PromptOptions | undefined);
+  blockedPrompt?:
+    | PromptOptions
+    | false
+    | ((permissions: readonly string[]) => PromptOptions | false | undefined);
+  accentColor?: ColorValue;
+  onEvent?: (event: PermissionEvent) => void;
 }

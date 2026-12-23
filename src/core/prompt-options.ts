@@ -1,0 +1,47 @@
+import type { PermissionOptions, PermissionsConfig, PromptOptions, PromptTexts } from "../types";
+import { type PromptKind, defaultTexts } from "./prompt-texts";
+
+export interface ResolvedPrompt extends PromptTexts {
+  render?: PromptOptions["render"];
+}
+
+export interface PromptContext {
+  permissions: readonly string[];
+  steps: readonly string[];
+  os: string;
+}
+
+type OwnOptions = PermissionOptions[PromptKind];
+type SharedOptions = PermissionsConfig[PromptKind];
+
+function merge(defaults: PromptTexts, ...layers: readonly PromptOptions[]): ResolvedPrompt {
+  const merged: ResolvedPrompt = { ...defaults };
+  for (const { title, message, confirmLabel, dismissLabel, render } of layers) {
+    if (title !== undefined) merged.title = title;
+    if (message !== undefined) merged.message = message;
+    if (confirmLabel !== undefined) merged.confirmLabel = confirmLabel;
+    if (dismissLabel !== undefined) merged.dismissLabel = dismissLabel;
+    if (render !== undefined) merged.render = render;
+  }
+  return merged;
+}
+
+export function resolvePrompt(
+  kind: PromptKind,
+  own: OwnOptions,
+  shared: SharedOptions,
+  { permissions, steps, os }: PromptContext,
+): ResolvedPrompt | null {
+  if (own === false) return null;
+  const app = typeof shared === "function" ? shared(permissions) : shared;
+  const texts = defaultTexts(kind, steps, os);
+  const prompt = merge(texts, app || {}, own ?? {});
+
+  if (kind === "prePrompt") {
+    const hasTexts = prompt.title !== "" && prompt.message !== "";
+    return hasTexts || own?.render ? prompt : null;
+  }
+  const hasSettings = os === "ios" || os === "android";
+  const isUnwanted = app === false || !hasSettings || steps.every((step) => step === "tracking");
+  return isUnwanted && !own ? null : prompt;
+}
