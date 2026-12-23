@@ -1,0 +1,4 @@
+{
+  "main": "../dist/engines/rnp.js",
+  "types": "../dist/engines/rnp.d.ts"
+}

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExpoPermissionModule } from "./expo";
 
 vi.mock("react-native", () => ({
@@ -9,8 +9,12 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
 }));
 
+const installed: Record<string, unknown> = {};
+const loadExpoModule = vi.fn((name: string) => installed[name] ?? null);
+vi.mock("./expo-modules", () => ({ loadExpoModule: (name: string) => loadExpoModule(name) }));
+
 import { Linking } from "react-native";
-import { createExpoEngine } from "./expo";
+import { Permissions, createExpoEngine } from "./expo";
 
 function createMockModule(overrides?: Partial<ExpoPermissionModule>): ExpoPermissionModule {
   return {
@@ -23,6 +27,11 @@ function createMockModule(overrides?: Partial<ExpoPermissionModule>): ExpoPermis
 describe("createExpoEngine", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe("status mapping", () => {
@@ -122,47 +131,24 @@ describe("createExpoEngine", () => {
       expect(Linking.openURL).not.toHaveBeenCalled();
     });
 
-    it("deep-links to iOS sub-page when a known permission is passed", async () => {
+    it("opens the app's own settings page for every permission", async () => {
       const engine = createExpoEngine({ permissions: {} });
 
-      await engine.openSettings("camera");
+      for (const permission of ["camera", "locationForeground", "notifications"]) {
+        await engine.openSettings(permission);
+      }
 
-      expect(Linking.openURL).toHaveBeenCalledWith("App-Prefs:root=Privacy&path=CAMERA");
-      expect(Linking.openSettings).not.toHaveBeenCalled();
-    });
-
-    it("falls back to generic openSettings when iOS openURL rejects", async () => {
-      vi.mocked(Linking.openURL).mockRejectedValueOnce(new Error("rejected"));
-      const engine = createExpoEngine({ permissions: {} });
-
-      await engine.openSettings("camera");
-
-      expect(Linking.openURL).toHaveBeenCalled();
-      expect(Linking.openSettings).toHaveBeenCalled();
-    });
-
-    it("falls back to generic openSettings for unmapped permissions", async () => {
-      const engine = createExpoEngine({ permissions: {} });
-
-      await engine.openSettings("notifications");
-
+      expect(Linking.openSettings).toHaveBeenCalledTimes(3);
       expect(Linking.openURL).not.toHaveBeenCalled();
-      expect(Linking.openSettings).toHaveBeenCalled();
     });
   });
 
   describe("zero-config (auto-discovery)", () => {
     it("creates engine with no arguments", () => {
-      // In test environment no expo modules are installed, so all return unavailable
       const engine = createExpoEngine();
       expect(engine.check).toBeDefined();
       expect(engine.request).toBeDefined();
       expect(engine.openSettings).toBeDefined();
-    });
-
-    it("returns unavailable for undiscovered permissions", async () => {
-      const engine = createExpoEngine();
-      expect(await engine.check("camera")).toBe("unavailable");
     });
 
     it("getLastLocationAccuracy is null before any location call", () => {
@@ -206,6 +192,20 @@ describe("createExpoEngine", () => {
 
       await engine.request("locationForeground");
       expect(engine.getLastLocationAccuracy()).toBe("reduced");
+    });
+
+    it.each([
+      ["fine", "full"],
+      ["coarse", "reduced"],
+    ])("reports the Android accuracy %s as %s", async (accuracy, expected) => {
+      const answer = async () => ({ status: "granted", canAskAgain: true, android: { accuracy } });
+      const engine = createExpoEngine({
+        permissions: { locationForeground: { get: answer, request: answer } },
+      });
+
+      await engine.check("locationForeground");
+
+      expect(engine.getMetadata?.()).toEqual({ locationAccuracy: expected });
     });
 
     it("getMetadata returns empty object before any location call", () => {
@@ -434,5 +434,264 @@ describe("createExpoEngine", () => {
         /not available for "camera"/,
       );
     });
+  });
+});
+
+describe("createExpoEngine — installed modules", () => {
+  const granted = () => vi.fn().mockResolvedValue({ status: "granted", canAskAgain: true });
+  const undetermined = () =>
+    vi.fn().mockResolvedValue({ status: "undetermined", canAskAgain: true });
+  const legacyStub = () =>
+    vi.fn().mockRejectedValue(new Error("Import the legacy API from the /legacy entry"));
+
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    for (const name of Object.keys(installed)) delete installed[name];
+  });
+
+  it("reads camera and microphone from the Camera object of expo-camera", async () => {
+    installed["expo-camera"] = {
+      Camera: {
+        getCameraPermissionsAsync: undetermined(),
+        requestCameraPermissionsAsync: granted(),
+        getMicrophonePermissionsAsync: granted(),
+        requestMicrophonePermissionsAsync: granted(),
+      },
+    };
+    const engine = createExpoEngine();
+
+    expect(await engine.check("camera")).toBe("denied");
+    expect(await engine.request("camera")).toBe("granted");
+    expect(await engine.check("microphone")).toBe("granted");
+    expect(await engine.request("microphone")).toBe("granted");
+  });
+
+  it("uses expo-image-picker for camera when expo-camera is not installed", async () => {
+    installed["expo-image-picker"] = {
+      getCameraPermissionsAsync: undetermined(),
+      requestCameraPermissionsAsync: granted(),
+    };
+    const engine = createExpoEngine();
+
+    expect(await engine.check("camera")).toBe("denied");
+    expect(await engine.request("camera")).toBe("granted");
+  });
+
+  it("uses expo-audio, then expo-av, for microphone when expo-camera is not installed", async () => {
+    installed["expo-av"] = {
+      Audio: { getPermissionsAsync: undetermined(), requestPermissionsAsync: granted() },
+    };
+    expect(await createExpoEngine().check("microphone")).toBe("denied");
+
+    installed["expo-audio"] = {
+      getRecordingPermissionsAsync: granted(),
+      requestRecordingPermissionsAsync: granted(),
+    };
+    expect(await createExpoEngine().check("microphone")).toBe("granted");
+  });
+
+  it("uses expo-image-picker for mediaLibrary when expo-media-library is not installed", async () => {
+    installed["expo-image-picker"] = {
+      getMediaLibraryPermissionsAsync: granted(),
+      requestMediaLibraryPermissionsAsync: granted(),
+    };
+
+    expect(await createExpoEngine().check("mediaLibrary")).toBe("granted");
+  });
+
+  it("prefers the current calendar functions over the throwing legacy names", async () => {
+    installed["expo-calendar"] = {
+      getCalendarPermissions: granted(),
+      requestCalendarPermissions: granted(),
+      getRemindersPermissions: undetermined(),
+      requestRemindersPermissions: granted(),
+      getCalendarPermissionsAsync: legacyStub(),
+      requestCalendarPermissionsAsync: legacyStub(),
+      getRemindersPermissionsAsync: legacyStub(),
+      requestRemindersPermissionsAsync: legacyStub(),
+    };
+    const engine = createExpoEngine();
+
+    expect(await engine.check("calendar")).toBe("granted");
+    expect(await engine.request("calendar")).toBe("granted");
+    expect(await engine.check("reminders")).toBe("denied");
+    expect(await engine.request("reminders")).toBe("granted");
+  });
+
+  it("uses the Async calendar functions when they are the only ones", async () => {
+    installed["expo-calendar"] = {
+      getCalendarPermissionsAsync: granted(),
+      requestCalendarPermissionsAsync: granted(),
+    };
+
+    expect(await createExpoEngine().check("calendar")).toBe("granted");
+  });
+
+  it("covers every other documented key", async () => {
+    const standard = () => ({ getPermissionsAsync: granted(), requestPermissionsAsync: granted() });
+    installed["expo-location"] = {
+      getForegroundPermissionsAsync: granted(),
+      requestForegroundPermissionsAsync: granted(),
+      getBackgroundPermissionsAsync: granted(),
+      requestBackgroundPermissionsAsync: granted(),
+    };
+    installed["expo-notifications"] = standard();
+    installed["expo-contacts"] = standard();
+    installed["expo-media-library"] = standard();
+    installed["expo-brightness"] = standard();
+    installed["expo-screen-capture"] = standard();
+    installed["expo-cellular"] = standard();
+    installed["expo-sensors"] = { Pedometer: standard(), Accelerometer: standard() };
+    installed["expo-av"] = { Audio: standard() };
+    installed["expo-audio"] = {
+      getRecordingPermissionsAsync: granted(),
+      requestRecordingPermissionsAsync: granted(),
+    };
+    installed["expo-tracking-transparency"] = {
+      getTrackingPermissionsAsync: granted(),
+      requestTrackingPermissionsAsync: granted(),
+    };
+    installed["expo-image-picker"] = {
+      getCameraPermissionsAsync: granted(),
+      requestCameraPermissionsAsync: granted(),
+      getMediaLibraryPermissionsAsync: granted(),
+      requestMediaLibraryPermissionsAsync: granted(),
+    };
+    const engine = createExpoEngine();
+
+    for (const key of [
+      "location",
+      "locationForeground",
+      "locationBackground",
+      "notifications",
+      "contacts",
+      "mediaLibrary",
+      "imagePickerCamera",
+      "imagePickerMediaLibrary",
+      "tracking",
+      "brightness",
+      "audioRecording",
+      "audio",
+      "screenCapture",
+      "cellular",
+      "pedometer",
+      "accelerometer",
+    ]) {
+      expect(await engine.check(key), key).toBe("granted");
+      expect(await engine.request(key), key).toBe("granted");
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("loads only the module behind the permission being asked for", async () => {
+    installed["expo-contacts"] = {
+      getPermissionsAsync: granted(),
+      requestPermissionsAsync: granted(),
+    };
+    const engine = createExpoEngine();
+    expect(loadExpoModule).not.toHaveBeenCalled();
+
+    await engine.check("contacts");
+
+    expect(loadExpoModule.mock.calls).toEqual([["expo-contacts"]]);
+  });
+
+  it("does not load any module for a permission supplied in config", async () => {
+    const engine = createExpoEngine({ permissions: { camera: createMockModule() } });
+
+    expect(await engine.check("camera")).toBe("granted");
+    expect(loadExpoModule).not.toHaveBeenCalled();
+  });
+
+  it("names the packages to install, once, when no module handles a known key", async () => {
+    const engine = createExpoEngine();
+
+    expect(await engine.check("camera")).toBe("unavailable");
+    expect(await engine.request("camera")).toBe("unavailable");
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/"camera".*expo-camera.*expo-image-picker/s);
+  });
+
+  it("lists the known keys when the key itself is unknown", async () => {
+    expect(await createExpoEngine().check("camra")).toBe("unavailable");
+
+    expect(warn.mock.calls[0]?.[0]).toMatch(/"camra".*camera.*microphone/s);
+  });
+
+  it("opens the contact picker through Contact.presentAccessPicker", async () => {
+    let status = "limited";
+    const Contact = {
+      presentAccessPicker: vi.fn(async function (this: unknown) {
+        expect(this).toBe(Contact);
+        status = "granted";
+      }),
+    };
+    installed["expo-contacts"] = {
+      Contact,
+      presentAccessPickerAsync: legacyStub(),
+      getPermissionsAsync: async () => ({ status, canAskAgain: true }),
+      requestPermissionsAsync: granted(),
+    };
+
+    expect(await createExpoEngine().requestFullAccess("contacts")).toBe("granted");
+    expect(Contact.presentAccessPicker).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to presentAccessPickerAsync on older expo-contacts", async () => {
+    const presentAccessPickerAsync = vi.fn().mockResolvedValue([]);
+    installed["expo-contacts"] = {
+      presentAccessPickerAsync,
+      getPermissionsAsync: async () => ({ status: "limited", canAskAgain: true }),
+      requestPermissionsAsync: granted(),
+    };
+
+    expect(await createExpoEngine().requestFullAccess("contacts")).toBe("limited");
+    expect(presentAccessPickerAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the photo picker through presentPermissionsPicker", async () => {
+    const presentPermissionsPicker = vi.fn().mockResolvedValue(undefined);
+    installed["expo-media-library"] = {
+      presentPermissionsPicker,
+      presentPermissionsPickerAsync: legacyStub(),
+      getPermissionsAsync: async () => ({
+        status: "granted",
+        canAskAgain: true,
+        accessPrivileges: "limited",
+      }),
+      requestPermissionsAsync: granted(),
+    };
+    const engine = createExpoEngine();
+
+    expect(await engine.requestFullAccess("mediaLibrary")).toBe("limited");
+    expect(presentPermissionsPicker).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Permissions (Expo keys)", () => {
+  it("uses the names of the react-native-permissions constants", () => {
+    expect(Permissions.CAMERA).toBe("camera");
+    expect(Permissions.MICROPHONE).toBe("microphone");
+    expect(Permissions.CONTACTS).toBe("contacts");
+    expect(Permissions.CALENDARS).toBe("calendar");
+    expect(Permissions.LOCATION_WHEN_IN_USE).toBe("locationForeground");
+    expect(Permissions.LOCATION_ALWAYS).toBe("locationBackground");
+    expect(Permissions.PHOTO_LIBRARY).toBe("mediaLibrary");
+    expect(Permissions.MOTION).toBe("pedometer");
+    expect(Permissions.NOTIFICATIONS).toBe("notifications");
+    expect(Permissions.IOS.APP_TRACKING_TRANSPARENCY).toBe("tracking");
+    expect(Permissions.IOS.REMINDERS).toBe("reminders");
+    expect(Permissions.BUNDLES.LOCATION_BACKGROUND).toEqual([
+      "locationForeground",
+      "locationBackground",
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { type ReactTestRenderer, act, create } from "react-test-renderer";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   MultiplePermissionsConfig,
   MultiplePermissionsResult,
@@ -17,9 +17,8 @@ vi.mock("react-native", () => ({
   },
 }));
 
-// Mock the RNP fallback so hooks don't try to require react-native-permissions
-vi.mock("../engines/rnp-fallback", () => ({
-  getRNPFallbackEngine: vi.fn(() => {
+vi.mock("../engines/auto", () => ({
+  getAutoEngine: vi.fn(() => {
     throw new Error("No engine configured");
   }),
 }));
@@ -35,6 +34,12 @@ function createMockEngine(overrides?: Partial<PermissionEngine>): PermissionEngi
   };
 }
 
+const mounted: ReactTestRenderer[] = [];
+
+afterEach(() => {
+  for (const renderer of mounted.splice(0)) act(() => renderer.unmount());
+});
+
 function renderHook(hookFn: () => MultiplePermissionsResult) {
   const results: { current: MultiplePermissionsResult } = {} as {
     current: MultiplePermissionsResult;
@@ -46,6 +51,7 @@ function renderHook(hookFn: () => MultiplePermissionsResult) {
   let renderer: ReactTestRenderer;
   act(() => {
     renderer = create(createElement(TestComponent));
+    mounted.push(renderer);
   });
   return {
     result: results,

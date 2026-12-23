@@ -1,37 +1,14 @@
 # API Reference
 
-Canonical reference for every public export of `react-native-permission-handler`. Each page below
-documents one API surface with its full type signature, the behavior of each field, and at least
-one runnable example.
+One page per part of the public API, with types, behavior, and examples. If you are new to the
+library, start with [Getting Started](../guide/getting-started.md).
 
-If you are new to the library, read the top-level [README](../../README.md) first — it contains the
-state machine diagram and a quick-start walkthrough. The pages here are intended as a lookup
-reference, not a tutorial.
+| Import from | What it exports |
+|-------------|-----------------|
+| `react-native-permission-handler` | [`usePermissionHandler`](./use-permission-handler.md), [`useMultiplePermissions`](./use-multiple-permissions.md), [`PermissionGate`](./permission-gate.md), [`DefaultPrePrompt`, `DefaultBlockedPrompt`, `LimitedUpgradePrompt`](./permission-gate.md#default-prompts), [`setDefaultEngine`](./engines.md#which-engine-is-used), [`transition`](./types.md#permissionflowevent), [types](./types.md) |
+| `react-native-permission-handler/expo` | [`createExpoEngine`, `Permissions`](./engines.md#expo-modules) |
+| `react-native-permission-handler/rnp` | [`createRNPEngine`, `Permissions`](./engines.md#react-native-permissions) |
+| `react-native-permission-handler/testing` | [`createTestingEngine`](./engines.md#testing-engine) |
+| `react-native-permission-handler/noop` | [`createNoopEngine`](./engines.md#no-op-engine) |
 
-## Hooks
-
-- [`usePermissionHandler`](./use-permission-handler.md) — the single-permission lifecycle hook.
-- [`useMultiplePermissions`](./use-multiple-permissions.md) — parallel or sequential multi-permission
-  orchestration with per-permission handlers.
-
-## Components
-
-- [`PermissionGate` and default prompts](./permission-gate.md) — declarative gate component plus
-  `DefaultPrePrompt`, `DefaultBlockedPrompt`, and `LimitedUpgradePrompt`.
-
-## Engines
-
-- [Engines and engine resolution](./engines.md) — the `PermissionEngine` interface,
-  `createRNPEngine`, `createExpoEngine`, `createTestingEngine`, `createNoopEngine`,
-  `setDefaultEngine`, and resolution order.
-
-## Types and constants
-
-- [Types, flow states, and `Permissions`](./types.md) — `PermissionStatus`, the 12
-  `PermissionFlowState` values, `PermissionFlowEvent`, and the `Permissions` constants index
-  including `Permissions.BUNDLES`.
-
-## Recipes
-
-For end-to-end solutions to real problems (background location, onboarding walls, limited photo
-upgrade, testing, Android normalization, etc.), see the [recipes index](../recipes/README.md).
+For complete screens, see the [recipes](../recipes/).

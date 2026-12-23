@@ -18,7 +18,7 @@ export function DefaultBlockedPrompt({
   onDismiss,
 }: DefaultBlockedPromptProps) {
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
       <View style={styles.overlay}>
         <View style={styles.modal}>
           <Text style={styles.title}>{title}</Text>

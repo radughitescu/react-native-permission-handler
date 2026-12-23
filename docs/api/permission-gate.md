@@ -1,122 +1,166 @@
-# `PermissionGate` and default prompts
+# `PermissionGate` and the default prompts
 
-Declarative wrapper that renders its children only when a permission is granted. Internally uses
-`usePermissionHandler`, so all platform handling, state machine behavior, and settings-return
-re-checking are identical.
+## `<PermissionGate>`
+
+Renders its children only with access, and shows a prompt when the user can do something about it.
+Use it when a whole screen or section depends on one permission. For a button or a custom flow, use
+[`usePermissionHandler`](./use-permission-handler.md).
 
 ```tsx
+import { Button } from "react-native";
 import { PermissionGate } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
+
+export function QRScannerScreen() {
+  return (
+    <PermissionGate
+      permission="camera"
+      prePrompt={{
+        title: "Scan QR codes",
+        message: "The app uses the camera to read QR codes.",
+      }}
+      blockedPrompt={{
+        title: "Camera is off",
+        message: "You can turn on camera access in Settings.",
+      }}
+      renderDenied={({ check }) => (
+        <>
+          <EnterCodeByHand />
+          <Button title="Scan instead" onPress={check} />
+        </>
+      )}
+    >
+      <QRScanner />
+    </PermissionGate>
+  );
+}
 ```
 
-## Minimal example
+### What it renders
 
-```tsx
-<PermissionGate
-  permission={Permissions.CAMERA}
-  prePrompt={{ title: "Camera", message: "We need your camera to scan QR codes." }}
-  blockedPrompt={{ title: "Blocked", message: "Enable camera in Settings." }}
-  fallback={<Spinner />}
->
-  <QRScanner />
-</PermissionGate>
-```
+| State | Output |
+|-------|--------|
+| `granted` | `children` |
+| `limited` | `renderLimited`, or `children` without it |
+| `prePrompt` | `renderPrePrompt`, or `DefaultPrePrompt` |
+| `blockedPrompt` | `renderBlockedPrompt`, or `DefaultBlockedPrompt` |
+| `denied`, `blocked` | `renderDenied`, or `fallback` without it |
+| All others: checking, dialog open, in Settings, `unavailable` | `fallback` |
 
-## Props
+`denied` and `blocked` follow a refusal or a dismissed prompt. The `check` that `renderDenied`
+receives starts the flow again. Without `renderDenied`, the flow starts again when the gate mounts
+the next time.
+
+### Props
 
 | Prop | Type | Description |
 |------|------|-------------|
-| `permission` | `string` | Engine-specific identifier. |
-| `engine` | `PermissionEngine` | Optional — per-gate engine override. |
-| `prePrompt` | `PrePromptConfig` | Title/message for the default pre-prompt. Required if you rely on default rendering. |
-| `blockedPrompt` | `BlockedPromptConfig` | Title/message for the default blocked prompt. |
-| `children` | `ReactNode` | Rendered when `isGranted` is `true` (granted **or** limited). |
-| `fallback` | `ReactNode` | Rendered while checking, unavailable, denied (if no `renderDenied`), or in any state without a dedicated render prop. Defaults to `null`. |
-| `onGrant` | `() => void` | Fires on transitions into `granted` or `limited`. |
-| `onDeny` | `() => void` | Fires on deny. |
-| `onBlock` | `() => void` | Fires on block. |
-| `onSettingsReturn` | `(granted: boolean) => void` | Fires after the Settings round-trip. |
-| `renderPrePrompt` | `(props) => ReactNode` | Replace the default pre-prompt modal with your own UI. |
-| `renderBlockedPrompt` | `(props) => ReactNode` | Replace the default blocked modal. |
-| `renderDenied` | `(props) => ReactNode` | Render something after the user explicitly dismisses the pre-prompt. Receives `{ check }` so you can offer a "try again" affordance. |
-| `renderLimited` | `(result: PermissionHandlerResult) => ReactNode` | Render custom UI while the permission is in the `limited` state (iOS 14+ partial photo access, iOS 18+ partial contacts access). Receives the full handler so you can call `requestFullAccess()` from inside the rendered UI (see [`usePermissionHandler` reference](./use-permission-handler.md#permissionhandlerresult) for engine support). When omitted, the gate falls through to `children` (backward compatible with v0.6.0). |
+| `permission` | `string` | Required. The name that your [engine](./engines.md) uses. |
+| `prePrompt` | `PrePromptConfig` | Required. The texts of the [pre-prompt](#defaultpreprompt). |
+| `blockedPrompt` | `BlockedPromptConfig` | Required. The texts of the [blocked prompt](#defaultblockedprompt). |
+| `children` | `ReactNode` | Required. The content that needs the permission. |
+| `fallback` | `ReactNode` | Default `null`. The content without access. |
+| `renderDenied` | `({ check }) => ReactNode` | Replaces `fallback` after a refusal or a dismissed prompt. |
+| `renderLimited` | `(result) => ReactNode` | Replaces `children` with limited photo or contacts access. Receives the [result of the hook](./use-permission-handler.md#permissionhandlerresult). |
+| `renderPrePrompt` | `({ config, onConfirm, onCancel }) => ReactNode` | Replaces the default pre-prompt. |
+| `renderBlockedPrompt` | `({ config, onOpenSettings, onDismiss }) => ReactNode` | Replaces the default blocked prompt. |
 
-### Render prop payloads
+These options work as in [`usePermissionHandler`](./use-permission-handler.md#permissionhandlerconfig):
+`engine`, `recheckOnForeground`, `skipPrePrompt`, `requestTimeout`, `onTimeout`, `debug`, `onGrant`,
+`onDeny`, `onBlock`, and `onSettingsReturn`.
 
-```ts
-renderPrePrompt: (props: {
-  config: PrePromptConfig;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) => ReactNode;
+The gate always checks when it mounts. To wait for a tap first, render the gate after the tap, or
+use the hook with `autoCheck: false`.
 
-renderBlockedPrompt: (props: {
-  config: BlockedPromptConfig;
-  onOpenSettings: () => void;
-  onDismiss: () => void;
-}) => ReactNode;
-
-renderDenied: (props: { check: () => void }) => ReactNode;
-
-renderLimited: (result: PermissionHandlerResult) => ReactNode;
-```
-
-## Custom UI example
+### Your own prompts
 
 ```tsx
+import { Platform } from "react-native";
+
 <PermissionGate
-  permission={Permissions.PHOTO_LIBRARY}
-  prePrompt={{ title: "Photos", message: "We need access to upload a profile picture." }}
-  blockedPrompt={{ title: "Blocked", message: "Enable photo access in Settings." }}
+  permission="microphone"
+  prePrompt={{
+    title: "Voice notes",
+    message: "The microphone records your voice notes.",
+  }}
+  blockedPrompt={{
+    title: "Microphone is off",
+    message: "You can turn on microphone access in Settings.",
+  }}
   renderPrePrompt={({ config, onConfirm, onCancel }) => (
-    <BrandedModal title={config.title} body={config.message} onAllow={onConfirm} onSkip={onCancel} />
+    <Sheet title={config.title} text={config.message}>
+      <SheetButton title="Continue" onPress={onConfirm} />
+      {Platform.OS !== "ios" && <SheetButton title="Not now" onPress={onCancel} />}
+    </Sheet>
   )}
-  renderDenied={({ check }) => (
-    <View>
-      <Text>Photos are optional but recommended.</Text>
-      <Button title="Try again" onPress={check} />
-    </View>
-  )}
-  renderLimited={(handler) => (
-    <PhotoPicker onUpgrade={() => handler.requestFullAccess()} />
+  renderBlockedPrompt={({ config, onOpenSettings, onDismiss }) => (
+    <Sheet title={config.title} text={config.message}>
+      <SheetButton title="Open Settings" onPress={onOpenSettings} />
+      <SheetButton title="Not now" onPress={onDismiss} />
+    </Sheet>
   )}
 >
-  <PhotoPickerGranted />
-</PermissionGate>
+  <Recorder />
+</PermissionGate>;
 ```
+
+**Important:** Apple wants a single button on the pre-prompt, and Google wants a way to cancel it, as
+above. Read [permission requests and App Review](../guides/app-review.md) before you ship your own.
 
 ## Default prompts
 
-The default modals are also exported so you can reuse their look with custom behavior.
+The gate uses these components, and you can render them next to `usePermissionHandler` as well. They
+are React Native modals with fixed light colors. For another look, pass your own component to the
+render functions.
+
+### `DefaultPrePrompt`
 
 ```tsx
-import {
-  DefaultPrePrompt,
-  DefaultBlockedPrompt,
-  LimitedUpgradePrompt,
-} from "react-native-permission-handler";
+import { DefaultPrePrompt } from "react-native-permission-handler";
+
+<DefaultPrePrompt
+  visible={camera.state === "prePrompt"}
+  title="Scan QR codes"
+  message="The app uses the camera to read QR codes."
+  onConfirm={camera.request}
+  onCancel={camera.dismiss}
+/>;
 ```
 
-All three use only React Native primitives (`Modal`, `View`, `Text`, `TouchableOpacity`) — no
-third-party UI dependencies.
+| Prop | Type | Description |
+|------|------|-------------|
+| `visible` | `boolean` | Required. |
+| `title`, `message` | `string` | Required. |
+| `onConfirm` | `() => void` | Required. Runs on "Continue". |
+| `onCancel` | `() => void` | Required. Runs on "Not Now" and on the Android back button. |
+| `confirmLabel` | `string` | Default `"Continue"`. |
+| `cancelLabel` | `string` | Default `"Not Now"`. |
+| `cancelable` | `boolean` | Whether the prompt can be closed without an answer. Default: `false` on iOS, `true` on other platforms. |
 
-```tsx
-<LimitedUpgradePrompt
-  visible
-  title="Allow full photo access"
-  message="You gave access to a few photos. You can allow full access anytime."
-  upgradeLabel="Allow Full Access"
-  dismissLabel="Keep current selection"
-  onUpgrade={handleUpgrade}
-  onDismiss={handleDismiss}
-/>
-```
+`PrePromptConfig` has the same `title`, `message`, `confirmLabel`, `cancelLabel`, and `cancelable`.
 
-See the [limited-photo recipe](../recipes/limited-photo-upgrade.md) for a complete upgrade flow.
+### `DefaultBlockedPrompt`
 
-## Notes
+| Prop | Type | Description |
+|------|------|-------------|
+| `visible` | `boolean` | Required. |
+| `title`, `message` | `string` | Required. |
+| `onOpenSettings` | `() => void` | Required. |
+| `onDismiss` | `() => void` | Runs on "Not Now" and on the Android back button. Without it, the button is hidden. |
+| `settingsLabel` | `string` | Default `"Open Settings"`. |
+| `dismissLabel` | `string` | Default `"Not Now"`. |
 
-- If `renderLimited` is not set, `limited` falls through to `children` — useful when
-  limited access is functionally equivalent to granted for your feature.
-- `PermissionGate` is a thin wrapper — if you need finer control (manual check, reset, etc.), drop
-  down to [`usePermissionHandler`](./use-permission-handler.md).
+`BlockedPromptConfig` has the same `title`, `message`, `settingsLabel`, and `dismissLabel`.
+
+### `LimitedUpgradePrompt`
+
+Offers to change the shared photos or contacts. No component shows it by itself. See
+[limited photo access](../recipes/limited-photo-upgrade.md).
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `visible` | `boolean` | Required. |
+| `title`, `message` | `string` | Required. |
+| `onUpgrade` | `() => void` | Required. Call `requestFullAccess()` here. |
+| `onDismiss` | `() => void` | Required. |
+| `upgradeLabel` | `string` | Default `"Select More"`. |
+| `dismissLabel` | `string` | Default `"Keep Current Selection"`. |

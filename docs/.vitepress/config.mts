@@ -3,7 +3,7 @@ import { defineConfig } from "vitepress";
 export default defineConfig({
   title: "react-native-permission-handler",
   description:
-    "Pluggable permission flows for React Native — pre-prompts, blocked recovery, re-check on foreground.",
+    "Permission flows for React Native and Expo: a pre-prompt before the system dialog, a way back through Settings, and a fresh status when the user returns.",
   base: "/react-native-permission-handler/",
   cleanUrls: true,
   lastUpdated: true,
@@ -11,7 +11,6 @@ export default defineConfig({
     "api/README.md": "api/index.md",
     "recipes/README.md": "recipes/index.md",
   },
-  ignoreDeadLinks: [/^\.\/docs\//, /README$/],
   srcExclude: [
     "research/**",
     "superpowers/**",
@@ -30,8 +29,9 @@ export default defineConfig({
         text: "Guide",
         items: [
           { text: "Getting Started", link: "/guide/getting-started" },
-          { text: "Before & After", link: "/before-after" },
-          { text: "iOS Privacy Manifest", link: "/guides/ios-privacy-manifest" },
+          { text: "App Review", link: "/guides/app-review" },
+          { text: "Usage Texts and Privacy Manifest", link: "/guides/ios-privacy-manifest" },
+          { text: "With and Without", link: "/before-after" },
         ],
       },
       {
@@ -50,33 +50,38 @@ export default defineConfig({
         items: [
           { text: "Overview", link: "/recipes/" },
           {
-            text: "Basics",
+            text: "One Permission",
             collapsed: false,
             items: [
-              { text: "Imperative Camera Access", link: "/recipes/imperative-camera-access" },
-              { text: "Onboarding Wall", link: "/recipes/onboarding-wall" },
-              { text: "Re-check on Foreground", link: "/recipes/recheck-on-foreground" },
-              { text: "Stale Permission State", link: "/recipes/stale-permission-state" },
-              { text: "Android Normalization", link: "/recipes/android-normalization" },
+              { text: "Camera from a Button", link: "/recipes/imperative-camera-access" },
+              { text: "Voice Notes", link: "/recipes/voice-note-composer" },
+              { text: "Limited Photo Access", link: "/recipes/limited-photo-upgrade" },
+              { text: "Limited Contacts Access", link: "/recipes/limited-contacts" },
+              { text: "Precise or Approximate Location", link: "/recipes/location-accuracy" },
             ],
           },
           {
-            text: "Advanced patterns",
+            text: "Several Permissions",
             collapsed: false,
             items: [
+              { text: "Several in One Flow", link: "/recipes/onboarding-wall" },
               { text: "Background Location", link: "/recipes/background-location" },
-              { text: "BLE Device Pairing", link: "/recipes/ble-device-pairing" },
-              { text: "Limited Photo Upgrade", link: "/recipes/limited-photo-upgrade" },
-              { text: "Limited Contacts Upgrade", link: "/recipes/limited-contacts" },
-              { text: "Location Accuracy UI", link: "/recipes/location-accuracy" },
               { text: "Speech Recognition", link: "/recipes/speech-recognition" },
-              { text: "Voice Note Composer", link: "/recipes/voice-note-composer" },
+              { text: "Bluetooth Pairing", link: "/recipes/ble-device-pairing" },
             ],
           },
           {
-            text: "Testing",
+            text: "Reliability and Testing",
             collapsed: false,
-            items: [{ text: "Testing Engine", link: "/recipes/testing-with-testing-engine" }],
+            items: [
+              { text: "Changes Outside the App", link: "/recipes/recheck-on-foreground" },
+              {
+                text: "Background Location After a Restart",
+                link: "/recipes/stale-permission-state",
+              },
+              { text: "Android Normalization", link: "/recipes/android-normalization" },
+              { text: "Testing", link: "/recipes/testing-with-testing-engine" },
+            ],
           },
         ],
       },

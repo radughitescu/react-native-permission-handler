@@ -1,129 +1,141 @@
-# Recipe: onboarding permission wall
+# Recipe: several permissions in one flow
 
-**Problem.** Your onboarding flow needs to collect four permissions in order — notifications,
-camera, microphone, and location. You want a single progress bar, a clear "next" button per row,
-and a way to resume after the user resolves a blocked permission in Settings.
+**Problem.** Your app can't do its job without several permissions, for example a video call without
+camera and microphone. You want one flow that asks for them in order, shows the progress, and
+continues where the user stopped.
 
-**Solution.** A sequential `useMultiplePermissions` with stable `id` keys, per-row handlers, and
-`resume()` wired to an AppState-return effect.
+**Solution.** `useMultiplePermissions` with the strategy `"sequential"`. It checks every permission,
+asks for the missing ones, and stops when the user says no.
+
+Use this for permissions that belong to one feature. Apple and Google both ask apps to request a
+permission when the user needs it, not in a list at the first start. See
+[permission requests and App Review](../guides/app-review.md).
 
 ## What you'll use
 
 - [`useMultiplePermissions`](../api/use-multiple-permissions.md)
-- `handlers` — per-row `{ state, request, dismiss, dismissBlocked, openSettings }`
-- `resume()` — restart the sequential queue from current ungranted statuses
-- `blockedPermissions` — summary row for "resolve these in Settings"
+- [`DefaultPrePrompt` and `DefaultBlockedPrompt`](../api/permission-gate.md#default-prompts)
 
 ## Code
 
 ```tsx
-import React from "react";
-import { Button, FlatList, Text, View } from "react-native";
-import { useMultiplePermissions } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
+import { Button, Text, View } from "react-native";
+import {
+  DefaultBlockedPrompt,
+  DefaultPrePrompt,
+  useMultiplePermissions,
+} from "react-native-permission-handler";
 
-const ENTRIES = [
+const steps = [
   {
-    id: "notifications",
-    label: "Notifications",
-    permission: "notifications",
-    prePrompt: { title: "Notifications", message: "Stay in the loop on new messages." },
-    blockedPrompt: { title: "Notifications blocked", message: "Enable in Settings." },
-  },
-  {
-    id: "camera",
+    permission: "camera",
     label: "Camera",
-    permission: Permissions.CAMERA,
-    prePrompt: { title: "Camera", message: "Take photos inside the app." },
-    blockedPrompt: { title: "Camera blocked", message: "Enable in Settings." },
+    prePrompt: {
+      title: "Your video",
+      message: "The camera shows you to the others in the call.",
+    },
+    blockedPrompt: {
+      title: "Camera is off",
+      message: "You can turn on camera access in Settings.",
+    },
   },
   {
-    id: "microphone",
+    permission: "microphone",
     label: "Microphone",
-    permission: Permissions.MICROPHONE,
-    prePrompt: { title: "Microphone", message: "Record voice notes." },
-    blockedPrompt: { title: "Microphone blocked", message: "Enable in Settings." },
-  },
-  {
-    id: "location",
-    label: "Location",
-    permission: Permissions.LOCATION_WHEN_IN_USE,
-    prePrompt: { title: "Location", message: "Find nearby friends." },
-    blockedPrompt: { title: "Location blocked", message: "Enable in Settings." },
+    prePrompt: {
+      title: "Your voice",
+      message: "The microphone lets the others hear you.",
+    },
+    blockedPrompt: {
+      title: "Microphone is off",
+      message: "You can turn on microphone access in Settings.",
+    },
   },
 ];
 
-export function OnboardingWall({ onDone }: { onDone: () => void }) {
-  const perms = useMultiplePermissions({
+export function CallSetup({ onDone }: { onDone: () => void }) {
+  const access = useMultiplePermissions({
+    permissions: steps,
     strategy: "sequential",
-    permissions: ENTRIES.map(({ label, ...entry }) => entry),
     onAllGranted: onDone,
   });
 
-  const grantedCount = Object.values(perms.statuses).filter(
-    (s) => s === "granted" || s === "limited",
-  ).length;
-
   return (
     <View>
-      <Text>{`${grantedCount} of ${ENTRIES.length} ready`}</Text>
-
-      <FlatList
-        data={ENTRIES}
-        keyExtractor={(e) => e.id}
-        renderItem={({ item }) => {
-          const handler = perms.handlers[item.id];
-          const state = handler?.state ?? "idle";
-          const granted = state === "granted" || state === "limited";
-          return (
-            <View>
-              <Text>{item.label}</Text>
-              <Text>Status: {state}</Text>
-              {!granted && state !== "blockedPrompt" && (
-                <Button title="Allow" onPress={handler?.request} />
-              )}
-              {state === "blockedPrompt" && (
-                <Button title="Open Settings" onPress={handler?.openSettings} />
-              )}
-            </View>
-          );
-        }}
-      />
-
-      {perms.activePermission === null && !perms.allGranted && (
-        <Button title="Continue" onPress={perms.resume} />
-      )}
-
-      {perms.blockedPermissions.length > 0 && (
-        <Text>
-          Blocked: {perms.blockedPermissions.join(", ")}. Resolve in Settings, then tap Continue.
+      {steps.map(({ permission, label }) => (
+        <Text key={permission}>
+          {access.statuses[permission] === "granted" ? "✓" : "○"} {label}
         </Text>
-      )}
+      ))}
+      <Button title="Continue" onPress={access.request} />
+      <Button title="Join without video and sound" onPress={onDone} />
+
+      {steps.map(({ permission, prePrompt, blockedPrompt }) => {
+        const handler = access.handlers[permission];
+        if (!handler || permission !== access.activePermission) return null;
+        return (
+          <View key={permission}>
+            <DefaultPrePrompt
+              {...prePrompt}
+              visible={handler.state === "prePrompt"}
+              onConfirm={handler.request}
+              onCancel={handler.dismiss}
+            />
+            <DefaultBlockedPrompt
+              {...blockedPrompt}
+              visible={handler.state === "blockedPrompt"}
+              onOpenSettings={handler.openSettings}
+              onDismiss={handler.dismissBlocked}
+            />
+          </View>
+        );
+      })}
     </View>
   );
 }
 ```
 
-## How `resume()` fits in
+## Continue after a stop
 
-Sequential flows stop on the first denial or dismissal. `resume()`:
+The flow stops when the user refuses, or closes a pre-prompt. "Continue" calls `request()` again: it
+skips what is granted, and opens the prompt of the first permission that is missing. When only
+Settings can help, that is the blocked prompt. On Android, the pre-prompt can open first.
 
-1. Looks at the current `statuses` snapshot.
-2. Rebuilds the pending queue from everything that is **not** `granted` or `limited`.
-3. Starts from the first pending entry.
+`resume()` does the same without checking every permission first.
 
-It is **not** the same as `request()`: `request()` re-checks every entry from scratch, which will
-re-trigger `checking` on already-granted rows. `resume()` skips the granted ones, so progress is
-preserved across a trip to the Settings app.
+When the user has granted everything, `onAllGranted` runs, also when there was nothing left to ask.
 
-## Stable `id` keys
+**Gotcha:** the hook renders nothing. Show the prompts of `activePermission` only, as above. The
+others can be in the state `prePrompt` as well, because the hook has already checked them.
 
-Every entry has an explicit `id`. This matters because `Permissions.CAMERA` resolves to
-`"ios.permission.CAMERA"` on iOS and `"android.permission.CAMERA"` on Android. Without a stable
-`id`, your `handlers` and `statuses` records would be keyed differently per platform — an easy
-source of bugs.
+**Important:** keep the second button. An app must stay usable for people who refuse, as far as its
+features allow.
 
-## Testing this flow
+## With `react-native-permissions`
 
-Use `createTestingEngine` to drive every row through `denied → granted` without touching native
-code. See the [testing recipe](./testing-with-testing-engine.md).
+Constants such as `Permissions.CAMERA` have a different value on each platform. Give every entry an
+`id`, and use it as the key:
+
+```ts
+import { Permissions } from "react-native-permission-handler/rnp";
+
+const camera = {
+  id: "camera",
+  permission: Permissions.CAMERA,
+  prePrompt: {
+    title: "Your video",
+    message: "The camera shows you to the others in the call.",
+  },
+  blockedPrompt: {
+    title: "Camera is off",
+    message: "You can turn on camera access in Settings.",
+  },
+};
+```
+
+`statuses`, `handlers`, and `activePermission` then use `"camera"` on both platforms.
+
+## See also
+
+- [Bluetooth pairing](./ble-device-pairing.md), where two permissions share one dialog
+- [Testing](./testing-with-testing-engine.md)

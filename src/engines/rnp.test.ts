@@ -1,13 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({
   Platform: {
     OS: "ios",
     Version: 33,
     select: (opts: Record<string, string>) => opts.ios ?? opts.default,
-  },
-  Linking: {
-    openURL: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -172,51 +169,25 @@ describe("createRNPEngine — photo library normalization", () => {
   });
 });
 
-describe("createRNPEngine — openSettings deep-linking (iOS)", () => {
+describe("createRNPEngine — openSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("calls generic openSettings when no permission is passed", async () => {
+  it("opens the app's own settings page for regular permissions", async () => {
     const engine = createRNPEngine();
+
     await engine.openSettings();
-    expect(openSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("opens iOS deep-link URL for known permissions", async () => {
-    const { Linking } = await import("react-native");
-    const engine = createRNPEngine();
-
     await engine.openSettings("ios.permission.CAMERA");
-    expect(Linking.openURL).toHaveBeenCalledWith("App-Prefs:root=Privacy&path=CAMERA");
-    expect(openSettings).not.toHaveBeenCalled();
-  });
-
-  it("opens iOS deep-link URL for location", async () => {
-    const { Linking } = await import("react-native");
-    const engine = createRNPEngine();
-
     await engine.openSettings("ios.permission.LOCATION_WHEN_IN_USE");
-    expect(Linking.openURL).toHaveBeenCalledWith("App-Prefs:root=Privacy&path=LOCATION");
+
+    expect(vi.mocked(openSettings).mock.calls).toEqual([[], [], []]);
   });
 
-  it("falls back to generic openSettings when iOS deep-link throws", async () => {
-    const { Linking } = await import("react-native");
-    vi.mocked(Linking.openURL).mockRejectedValueOnce(new Error("rejected scheme"));
-    const engine = createRNPEngine();
+  it("opens the notification settings page for notifications", async () => {
+    await createRNPEngine().openSettings("notifications");
 
-    await engine.openSettings("camera");
-    expect(Linking.openURL).toHaveBeenCalled();
-    expect(openSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("falls back to generic openSettings for unmapped permissions", async () => {
-    const { Linking } = await import("react-native");
-    const engine = createRNPEngine();
-
-    await engine.openSettings("notifications");
-    expect(Linking.openURL).not.toHaveBeenCalled();
-    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledWith("notifications");
   });
 });
 
@@ -277,6 +248,7 @@ describe("createRNPEngine — Android normalization (opt-in)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
+    answersTake(1_500);
   });
 
   async function loadWithPlatform(os: "ios" | "android", version: number) {
@@ -311,6 +283,18 @@ describe("createRNPEngine — Android normalization (opt-in)", () => {
     const { createRNPEngine: create } = await import("./rnp");
     return { createRNPEngine: create, rnp: rnpMock };
   }
+
+  const clock = vi.spyOn(Date, "now");
+
+  function answersTake(ms: number) {
+    let now = 0;
+    clock.mockImplementation(() => {
+      now += ms;
+      return now;
+    });
+  }
+
+  afterAll(() => clock.mockRestore());
 
   it("rewrites POST_NOTIFICATIONS denied → granted on Android API 30 with flag on", async () => {
     const { createRNPEngine: create, rnp } = await loadWithPlatform("android", 30);
@@ -352,6 +336,15 @@ describe("createRNPEngine — Android normalization (opt-in)", () => {
 
     expect(first).toBe("denied");
     expect(second).toBe("blocked");
+  });
+
+  it("trusts a blocked answer that came without a dialog", async () => {
+    answersTake(900);
+    const { createRNPEngine: create, rnp } = await loadWithPlatform("android", 34);
+    rnp.request.mockResolvedValue("blocked");
+    const engine = create({ normalizeAndroid: true });
+
+    expect(await engine.request("android.permission.CAMERA")).toBe("blocked");
   });
 
   it("tracks request counts per-permission independently", async () => {
@@ -482,6 +475,27 @@ describe("createRNPEngine — Android normalization (opt-in)", () => {
     expect(checked).toBe("denied");
   });
 
+  it("remembers a blocked notification request for the notifications identifier", async () => {
+    const { createRNPEngine: create, rnp } = await loadWithPlatform("android", 34);
+    rnp.requestNotifications.mockResolvedValue({ status: "blocked", settings: {} });
+    rnp.checkNotifications.mockResolvedValue({ status: "denied", settings: {} });
+    const engine = create({ normalizeAndroid: true });
+
+    expect(await engine.request("notifications")).toBe("denied");
+    expect(await engine.request("notifications")).toBe("blocked");
+    expect(await engine.check("notifications")).toBe("blocked");
+  });
+
+  it("trusts blocked notifications before Android 13, where no dialog exists", async () => {
+    const { createRNPEngine: create, rnp } = await loadWithPlatform("android", 31);
+    rnp.requestNotifications.mockResolvedValue({ status: "blocked", settings: {} });
+    rnp.checkNotifications.mockResolvedValue({ status: "denied", settings: {} });
+    const engine = create({ normalizeAndroid: true });
+
+    expect(await engine.check("notifications")).toBe("denied");
+    expect(await engine.request("notifications")).toBe("blocked");
+  });
+
   it("request() increments count BEFORE reading, so first call sees count=1", async () => {
     // Sanity: requestCount < 2 means counts 0 and 1 both map blocked→denied.
     // Because request() increments first, first call sees count=1, still < 2 → denied.
@@ -511,39 +525,22 @@ describe("Permissions.BUNDLES", () => {
     expect(Permissions.BUNDLES.LOCATION_BACKGROUND).toEqual([Permissions.LOCATION_WHEN_IN_USE]);
   });
 
-  it("LOCATION_BACKGROUND on Android returns [ACCESS_FINE_LOCATION, ACCESS_BACKGROUND_LOCATION]", async () => {
+  it.each([
+    [28, ["android.permission.ACCESS_FINE_LOCATION"]],
+    [
+      29,
+      ["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION"],
+    ],
+  ])("LOCATION_BACKGROUND holds what Android API %i has", async (version, bundle) => {
     vi.resetModules();
-    vi.doMock("react-native", () => ({
-      Platform: {
-        OS: "android",
-        Version: 33,
-        select: (opts: Record<string, string>) => opts.android ?? opts.default,
-      },
-    }));
-    vi.doMock("react-native-permissions", () => ({
-      check: vi.fn(),
-      request: vi.fn(),
-      openSettings: vi.fn(),
-      checkNotifications: vi.fn(),
-      requestNotifications: vi.fn(),
-      PERMISSIONS: {
-        IOS: {},
-        ANDROID: {
-          ACCESS_FINE_LOCATION: "android.permission.ACCESS_FINE_LOCATION",
-          BLUETOOTH_SCAN: "android.permission.BLUETOOTH_SCAN",
-          BLUETOOTH_CONNECT: "android.permission.BLUETOOTH_CONNECT",
-          WRITE_CALENDAR: "android.permission.WRITE_CALENDAR",
-        },
-      },
-    }));
+    vi.doMock("react-native", () => ({ Platform: { OS: "android", Version: version } }));
+    vi.doMock("react-native-permissions", () => ({}));
     const { Permissions: AndroidPermissions } = await import("./rnp");
-    expect(AndroidPermissions.BUNDLES.LOCATION_BACKGROUND).toEqual([
-      "android.permission.ACCESS_FINE_LOCATION",
-      "android.permission.ACCESS_BACKGROUND_LOCATION",
-    ]);
     vi.doUnmock("react-native");
     vi.doUnmock("react-native-permissions");
     vi.resetModules();
+
+    expect(AndroidPermissions.BUNDLES.LOCATION_BACKGROUND).toEqual(bundle);
   });
 
   it("CALENDARS_WRITE_ONLY returns a single-entry string[]", () => {
@@ -611,6 +608,17 @@ describe("createRNPEngine — requestFullAccess", () => {
 
     await expect(engine.requestFullAccess?.("ios.permission.PHOTO_LIBRARY")).rejects.toThrow(
       "Only supported by iOS 14 and above",
+    );
+  });
+
+  it("names the required version when the contact picker is missing", async () => {
+    vi.resetModules();
+    vi.doMock("react-native", () => ({ Platform: { OS: "ios", Version: "18.0" } }));
+    vi.doMock("react-native-permissions", () => ({ check: vi.fn(), openContactPicker: undefined }));
+    const { createRNPEngine: create } = await import("./rnp");
+
+    await expect(create().requestFullAccess?.("ios.permission.CONTACTS")).rejects.toThrow(
+      /react-native-permissions >=5\.6\.0/,
     );
   });
 });

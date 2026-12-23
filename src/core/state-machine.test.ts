@@ -55,7 +55,7 @@ describe("transition — prePrompt", () => {
     expect(transition("prePrompt", { type: "PRE_PROMPT_DISMISS" })).toBe("denied");
   });
 
-  it("re-enters checking on CHECK (supports recheckOnForeground mid-prePrompt)", () => {
+  it("re-enters checking on CHECK", () => {
     expect(transition("prePrompt", { type: "CHECK" })).toBe("checking");
   });
 
@@ -104,7 +104,7 @@ describe("transition — blockedPrompt", () => {
     expect(transition("blockedPrompt", { type: "BLOCKED_PROMPT_DISMISS" })).toBe("denied");
   });
 
-  it("re-enters checking on CHECK (supports recheckOnForeground mid-blockedPrompt)", () => {
+  it("re-enters checking on CHECK", () => {
     expect(transition("blockedPrompt", { type: "CHECK" })).toBe("checking");
   });
 
@@ -215,13 +215,162 @@ describe("transition — terminal states allow re-checking", () => {
 
 describe("transition — blocked state", () => {
   it("stays blocked on unrelated events", () => {
-    expect(transition("blocked", { type: "CHECK" })).toBe("blocked");
     expect(transition("blocked", { type: "OPEN_SETTINGS" })).toBe("blocked");
     expect(transition("blocked", { type: "PRE_PROMPT_CONFIRM" })).toBe("blocked");
   });
 
-  it("blocked → requesting on REFRESH (corrupted-grant recovery)", () => {
+  it("re-enters checking on CHECK so a later attempt can show the blocked prompt", () => {
+    expect(transition("blocked", { type: "CHECK" })).toBe("checking");
+  });
+
+  it("blocked → requesting on REFRESH", () => {
     expect(transition("blocked", { type: "REFRESH" })).toBe("requesting");
+  });
+});
+
+describe("transition — refusal in the system dialog", () => {
+  it("rests in blocked, without a prompt, when the user just refused", () => {
+    expect(
+      transition("requesting", { type: "REQUEST_RESULT", status: "blocked", justDenied: true }),
+    ).toBe("blocked");
+  });
+
+  it("shows the blocked prompt when the permission was already blocked", () => {
+    expect(
+      transition("requesting", { type: "REQUEST_RESULT", status: "blocked", justDenied: false }),
+    ).toBe("blockedPrompt");
+  });
+
+  it("ignores justDenied for every other status", () => {
+    for (const status of ["granted", "limited", "denied", "unavailable"] as const) {
+      expect(transition("requesting", { type: "REQUEST_RESULT", status, justDenied: true })).toBe(
+        status,
+      );
+    }
+  });
+});
+
+describe("transition — REQUEST event", () => {
+  const requestable: PermissionFlowState[] = [
+    "idle",
+    "checking",
+    "prePrompt",
+    "denied",
+    "blocked",
+    "blockedPrompt",
+    "openingSettings",
+    "recheckingAfterSettings",
+  ];
+
+  for (const state of requestable) {
+    it(`${state} → requesting`, () => {
+      expect(transition(state, { type: "REQUEST" })).toBe("requesting");
+    });
+  }
+
+  const unaffected: PermissionFlowState[] = ["requesting", "granted", "limited", "unavailable"];
+
+  for (const state of unaffected) {
+    it(`${state} stays ${state}`, () => {
+      expect(transition(state, { type: "REQUEST" })).toBe(state);
+    });
+  }
+});
+
+describe("transition — SYNC event", () => {
+  const settled: PermissionFlowState[] = [
+    "idle",
+    "checking",
+    "prePrompt",
+    "granted",
+    "limited",
+    "denied",
+    "blocked",
+    "blockedPrompt",
+    "openingSettings",
+    "recheckingAfterSettings",
+    "unavailable",
+  ];
+
+  for (const state of settled) {
+    for (const status of ["granted", "limited", "unavailable"] as const) {
+      it(`${state} → ${status} when the system reports ${status}`, () => {
+        expect(transition(state, { type: "SYNC", status })).toBe(status);
+      });
+    }
+  }
+
+  it("ends a request in flight once access exists", () => {
+    for (const status of ["granted", "limited"] as const) {
+      expect(transition("requesting", { type: "SYNC", status })).toBe(status);
+    }
+  });
+
+  it("leaves a request in flight alone while access is missing", () => {
+    for (const status of ["denied", "blocked", "unavailable"] as const) {
+      expect(transition("requesting", { type: "SYNC", status })).toBe("requesting");
+    }
+  });
+
+  it("opens no prompt when access that existed is gone", () => {
+    for (const state of ["granted", "limited", "unavailable"] as const) {
+      expect(transition(state, { type: "SYNC", status: "denied" })).toBe("denied");
+      expect(transition(state, { type: "SYNC", status: "blocked" })).toBe("blocked");
+    }
+  });
+
+  it("takes over what the user has just answered, and closes an open prompt", () => {
+    for (const state of [
+      "checking",
+      "prePrompt",
+      "blockedPrompt",
+      "granted",
+      "limited",
+      "denied",
+      "blocked",
+      "unavailable",
+    ] as const) {
+      for (const status of ["denied", "blocked"] as const) {
+        expect(transition(state, { type: "SYNC", status, justDenied: true })).toBe(status);
+      }
+    }
+  });
+
+  it("leaves a flow alone that has not started, or waits for its own result, after a refusal", () => {
+    for (const state of [
+      "idle",
+      "requesting",
+      "openingSettings",
+      "recheckingAfterSettings",
+    ] as const) {
+      for (const status of ["denied", "blocked"] as const) {
+        expect(transition(state, { type: "SYNC", status, justDenied: true })).toBe(state);
+      }
+    }
+  });
+
+  it("does not reopen a prompt the user already closed", () => {
+    for (const state of ["idle", "denied", "blocked"] as const) {
+      expect(transition(state, { type: "SYNC", status: "denied" })).toBe(state);
+      expect(transition(state, { type: "SYNC", status: "blocked" })).toBe(state);
+    }
+  });
+
+  it("keeps an open prompt open while access is still missing", () => {
+    expect(transition("prePrompt", { type: "SYNC", status: "denied" })).toBe("prePrompt");
+    expect(transition("blockedPrompt", { type: "SYNC", status: "denied" })).toBe("blockedPrompt");
+    expect(transition("blockedPrompt", { type: "SYNC", status: "blocked" })).toBe("blockedPrompt");
+  });
+
+  it("closes the pre-prompt without opening another prompt when the permission became blocked", () => {
+    expect(transition("prePrompt", { type: "SYNC", status: "blocked" })).toBe("blocked");
+  });
+
+  it("leaves checks and the Settings round-trip to their own results", () => {
+    for (const state of ["checking", "openingSettings", "recheckingAfterSettings"] as const) {
+      expect(transition(state, { type: "SYNC", status: "denied" })).toBe(state);
+      expect(transition(state, { type: "SYNC", status: "blocked" })).toBe(state);
+    }
   });
 });
 
@@ -336,6 +485,15 @@ describe("transition — robustness: no state throws on any event", () => {
     { type: "RECHECK_RESULT", status: "unavailable" },
     { type: "REQUEST_RESULT", status: "unavailable" },
     { type: "REFRESH" },
+    { type: "REQUEST" },
+    { type: "REQUEST_RESULT", status: "blocked", justDenied: true },
+    { type: "SYNC", status: "granted" },
+    { type: "SYNC", status: "denied" },
+    { type: "SYNC", status: "blocked" },
+    { type: "SYNC", status: "limited" },
+    { type: "SYNC", status: "unavailable" },
+    { type: "SYNC", status: "denied", justDenied: true },
+    { type: "SYNC", status: "blocked", justDenied: true },
   ];
 
   for (const state of allStates) {

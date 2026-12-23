@@ -1,5 +1,7 @@
-import React from "react";
-import { Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+
+const LONGEST_CLOSING_MS = 2_000;
 
 export interface LimitedUpgradePromptProps {
   visible: boolean;
@@ -15,20 +17,47 @@ export function LimitedUpgradePrompt({
   visible,
   title,
   message,
-  upgradeLabel = "Allow Full Access",
+  upgradeLabel = "Select More",
   dismissLabel = "Keep Current Selection",
   onUpgrade,
   onDismiss,
 }: LimitedUpgradePromptProps) {
+  const [stage, setStage] = useState<"open" | "closing" | "upgraded">("open");
+  if (stage !== "open" && !visible) setStage("open");
+
+  const isClosing = stage === "closing";
+
+  function finishClosing() {
+    setStage("upgraded");
+    onUpgrade();
+  }
+
+  const latestFinish = useRef(finishClosing);
+  useEffect(() => {
+    latestFinish.current = finishClosing;
+  });
+
+  useEffect(() => {
+    if (!isClosing) return;
+    const timer = setTimeout(() => latestFinish.current(), LONGEST_CLOSING_MS);
+    return () => clearTimeout(timer);
+  }, [isClosing]);
+
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal
+      visible={visible && stage === "open"}
+      transparent
+      animationType="fade"
+      onRequestClose={onDismiss}
+      onDismiss={isClosing ? finishClosing : undefined}
+    >
       <View style={styles.overlay}>
         <View style={styles.modal}>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
           <TouchableOpacity
             style={styles.upgradeButton}
-            onPress={onUpgrade}
+            onPress={Platform.OS === "ios" ? () => setStage("closing") : onUpgrade}
             accessibilityRole="button"
           >
             <Text style={styles.upgradeText}>{upgradeLabel}</Text>

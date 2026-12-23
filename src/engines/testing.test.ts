@@ -12,9 +12,15 @@ describe("createTestingEngine", () => {
     expect(await engine.request("camera")).toBe("denied");
   });
 
-  it("request returns 'granted' for unseeded permissions when autoGrantUnset is true", async () => {
-    const engine = createTestingEngine({}, { autoGrantUnset: true });
+  it("grants unseeded permissions on request, until reset, when autoGrantUnset is true", async () => {
+    const engine = createTestingEngine({ contacts: "blocked" }, { autoGrantUnset: true });
+    expect(await engine.check("camera")).toBe("denied");
+
     expect(await engine.request("camera")).toBe("granted");
+    expect(await engine.check("camera")).toBe("granted");
+    expect(await engine.request("contacts")).toBe("blocked");
+
+    engine.reset();
     expect(await engine.check("camera")).toBe("denied");
   });
 
@@ -41,6 +47,29 @@ describe("createTestingEngine", () => {
     engine.setStatus("camera", "granted");
     expect(await engine.check("camera")).toBe("granted");
     expect(await engine.request("camera")).toBe("granted");
+  });
+
+  it("setAnswer decides how the user answers the next dialog", async () => {
+    const engine = createTestingEngine({ camera: "denied" }, { autoGrantUnset: true });
+    engine.setAnswer("camera", "blocked");
+    engine.setAnswer("contacts", "limited");
+    expect(await engine.check("camera")).toBe("denied");
+
+    expect(await engine.request("camera")).toBe("blocked");
+    expect(await engine.check("camera")).toBe("blocked");
+    expect(await engine.request("contacts")).toBe("limited");
+
+    engine.setStatus("camera", "granted");
+    expect(await engine.request("camera")).toBe("granted");
+  });
+
+  it("setAnswer is forgotten after reset", async () => {
+    const engine = createTestingEngine({ camera: "denied" });
+    engine.setAnswer("camera", "granted");
+
+    engine.reset();
+
+    expect(await engine.request("camera")).toBe("denied");
   });
 
   it("tracks check and request calls in history", async () => {

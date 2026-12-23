@@ -2,8 +2,8 @@
 layout: home
 hero:
   name: react-native-permission-handler
-  text: Permission flows that actually ship
-  tagline: Pre-prompts, blocked recovery, and re-check on foreground — with a pluggable engine for any permissions library.
+  text: Permission flows for React Native and Expo
+  tagline: An explanation before the system dialog, a way back through Settings, and a fresh status when the user returns.
   actions:
     - theme: brand
       text: Get Started
@@ -12,16 +12,17 @@ hero:
       text: View on GitHub
       link: https://github.com/radughitescu/react-native-permission-handler
 features:
-  - title: Pluggable engines
-    details: Bring your own permissions library. Ships with react-native-permissions and Expo adapters, plus a testing engine.
-  - title: Pre-prompts built in
-    details: Explain why you need a permission before the OS dialog fires — the only way iOS permissions can be recovered.
-  - title: Blocked recovery
-    details: Detect the blocked state and deep-link users into Settings, then re-check when they return.
-  - title: Re-check on foreground
-    details: Refresh permission state automatically when the app returns from background.
-  - title: Limited state support
-    details: First-class handling of iOS 14+ limited photo access, with an upgrade path to full access.
-  - title: Zero runtime dependencies
-    details: Tiny footprint. Two hooks, one component, one engine interface. Pure state machine at the core.
+  - title: Expo without setup
+    details: Finds the Expo modules that you installed. Works with react-native-permissions and with your own backend too.
+  - title: Follows the store guidelines
+    details: One button before the iOS dialog, a way out on Android, and no second prompt after a refusal.
+    link: /guides/app-review
+  - title: A way back through Settings
+    details: Offers Settings when only Settings can help, and checks the status when the user returns.
+  - title: One status everywhere
+    details: Components that use the same permission agree on its status, and only one system dialog opens at a time.
+  - title: Limited access
+    details: Tells limited photo and contacts access apart from full access, and opens the picker in which the user changes the selection.
+  - title: Small and testable
+    details: No native code and no runtime dependencies. A testing engine replaces native mocks.
 ---

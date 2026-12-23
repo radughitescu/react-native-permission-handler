@@ -23,9 +23,8 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(s: T) => s, flatten: (s: unknown) => s },
 }));
 
-// Avoid accidental RNP fallback resolution
-vi.mock("../engines/rnp-fallback", () => ({
-  getRNPFallbackEngine: vi.fn(() => {
+vi.mock("../engines/auto", () => ({
+  getAutoEngine: vi.fn(() => {
     throw new Error("No engine configured");
   }),
 }));

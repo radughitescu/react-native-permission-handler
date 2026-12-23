@@ -1,12 +1,134 @@
 # Changelog
 
+## 0.10.0 — 2026-12-23
+
+Expo apps work without setup, the default prompts follow the guidelines of Apple and Google, and
+`check()` and `request()` tell you the result.
+
+### Before you upgrade
+
+**Check what your app shows after "Don't Allow".** No prompt follows a refusal, because Apple has
+rejected an app that asked people to reconsider right away. The blocked prompt, which offers
+Settings, opens when the user comes back to the feature, at the next `check()` or `request()`. On
+Android, the pre-prompt can open first.
+
+- **With `PermissionGate`,** the user sees `renderDenied`, or `fallback` without it. A spinner as
+  `fallback` stays on the screen, so add a way back:
+
+  ```tsx
+  renderDenied={({ check }) => (
+    <Button title="Turn on the camera" onPress={check} />
+  )}
+  ```
+
+- **With the hooks,** the state is `blocked` where it was `blockedPrompt`. `isBlocked` is `true` for
+  both.
+
+**Check your pre-prompt on iOS.** It has one button, as Apple asks. `cancelable: true` in the
+pre-prompt config brings "Not Now" back. Android keeps both buttons. The
+[App Review guide](https://radughitescu.github.io/react-native-permission-handler/guides/app-review)
+quotes the rules of both platforms.
+
+**Check texts that describe the way through Settings.** `openSettings()` opens the settings page of
+your app. The links to the pages of single permissions used private `App-Prefs:` addresses and are
+gone.
+
+**Smaller changes:**
+
+- `onGrant` does not run again when a check finds the same access.
+- `onAllGranted` runs only when every entry has access. It also ran when an entry was unavailable.
+- `statuses` can say `limited` or `unavailable` after a request. It said `granted` or `denied` in
+  these cases.
+- On Android with Expo modules, `check()` leads to the pre-prompt until a request has shown that no
+  dialog appears. Expo modules give the same answer after a refusal for good and after a dialog that
+  was only closed.
+- The button of `LimitedUpgradePrompt` says "Select More". The iOS pickers change the selection, and
+  cannot give full access.
+- The package contains compiled CommonJS files only. `import` works as before. The `src` folder is no
+  longer part of the package.
+
+### Added
+
+- **Expo without setup.** The name of the permission selects the engine: names such as `"camera"` use
+  Expo modules, and constants from `/rnp` use `react-native-permissions`. Both can live in one app,
+  and Expo apps no longer need `setDefaultEngine()`. `/expo` exports `Permissions` constants as well.
+- **Results.** `check()` and `request()` of `usePermissionHandler` resolve with the status. So does
+  the `request()` of each handler in `useMultiplePermissions`.
+- **Shared statuses.** Components that use the same permission learn from each other, and only one
+  system dialog opens at a time.
+- `PermissionGate` accepts all options of the hook except `autoCheck`, for example
+  `recheckOnForeground`, `skipPrePrompt`, and `requestTimeout`.
+- `cancelable` for the pre-prompt.
+- `metadata.locationAccuracy` on Android, with `expo-location`.
+- `setAnswer()` of the testing engine: it decides how the user answers the next dialog.
+- The types `PermissionMetadata`, `HookPrePromptRenderProps`, and `HookBlockedPromptRenderProps`.
+- The events `REQUEST` and `SYNC`, and `justDenied` for `REQUEST_RESULT`, in `transition()`.
+- The Expo modules that the library uses are optional peer dependencies.
+
+### Fixed
+
+Expo:
+
+- Apps without `react-native-permissions` failed to bundle.
+- `createExpoEngine()` found none of the installed modules, so every permission was `unavailable`.
+- Calendar, reminders, and the contact picker failed with Expo SDK 56 and later.
+
+`usePermissionHandler` and `PermissionGate`:
+
+- `request()` lost the answer unless the pre-prompt was open.
+- `openSettings()` lost the answer when the blocked prompt had been dismissed.
+- `recheckOnForeground` set `isGranted` to `false` for a moment, and opened the dialog again on every
+  return when combined with `skipPrePrompt`.
+- A new value for `permission` kept the state of the old one.
+- Callbacks ran while React was rendering. React logged an error when they changed the state of
+  another component, and an error in a callback stopped the flow.
+- `onDeny` ran when `dismiss()` or `dismissBlocked()` was called without an open prompt.
+- A check without an answer left the state in `checking`. It now fails after five seconds.
+- A request without an answer locked the hook. After five seconds, a new `request()` now asks again.
+- `LimitedUpgradePrompt` did not open the iOS picker, because the picker closed together with the
+  prompt.
+
+`useMultiplePermissions`:
+
+- A failed check or an error in a callback stopped the flow until `reset()`.
+- A double tap on a prompt asked twice, and ran `onGrant` and `onAllGranted` twice.
+- When a request showed no dialog, the flow stopped or moved on instead of offering Settings.
+- `resume()` offered permissions that are unavailable.
+- An entry that was added after the first render had no status.
+- A run went on after its component had unmounted.
+
+Android:
+
+- The timeout on Android 16 ended a request while the user was still reading the dialog. Only time
+  without a dialog counts now.
+- When the answer to a request got lost, access that the user had given stayed unnoticed. The status
+  is now checked before the request ends.
+- A dialog that was closed without an answer led to the blocked prompt.
+- The back button did not close the default prompts.
+- `normalizeAndroid` did not correct a check of the name `"notifications"`, and missed two of the
+  three answers for `POST_NOTIFICATIONS` before Android 13.
+- `Permissions.BUNDLES.LOCATION_BACKGROUND` contained the background permission on Android 9 and
+  earlier, which do not have it.
+
+Testing engine:
+
+- `autoGrantUnset` forgot the grant, so a check after the request answered `denied`.
+
+React Native 0.76 to 0.78:
+
+- `/expo`, `/rnp`, `/testing`, and `/noop` could not be found.
+
+### Deprecated
+
+- `refresh()`. Use `request()`, which now works from every state.
+
 ## 0.9.1 — 2026-08-18
 
 Docs-only patch: README trimmed to current-behavior documentation (release history lives in this changelog). No code changes.
 
 ## 0.9.0 — 2026-08-18
 
-The **Limited-Access Upgrades & Full Library Access** release. `requestFullAccess()` is now first-class across all three engines (RNP via native pickers, Expo via auto-discovered modules, testing engine for test suites). Expo engine detects iOS limited-access states from both the literal `limited` status and the `accessPrivileges: "limited"` field. New recipes for iOS 18 limited contacts and location always-allow upgrades.
+The **Limited-Access Upgrades & Full Library Access** release. `requestFullAccess()` is now first-class across all three engines (RNP via native pickers, Expo via auto-discovered modules, testing engine for test suites). Expo engine detects iOS limited access from the `accessPrivileges: "limited"` field. New recipes for iOS 18 limited contacts and location always-allow upgrades.
 
 Runtime behavior is additive; existing v0.8.2 code continues to work. The `ExpoEngine` and
 `TestingEngine` interfaces gained a required `requestFullAccess` member — see Changes below.
@@ -14,7 +136,7 @@ Runtime behavior is additive; existing v0.8.2 code continues to work. The `ExpoE
 ### New features
 
 - **`requestFullAccess()` on RNP engine** — photo library via `openPhotoPicker` (iOS 14+,
-  `react-native-permissions` >=5.5.1) and contacts via `openContactPicker` (iOS 18+, >=5.6.0).
+  `react-native-permissions` >=4.0.0) and contacts via `openContactPicker` (iOS 18+, >=5.6.0).
   Permission strings unsupported by a specific picker throw at call time with a clear error
   message. Missing RNP version for the requested picker throws a descriptive error naming the
   required version and the missing export (e.g. "contactPicker requires react-native-permissions
@@ -25,9 +147,8 @@ Runtime behavior is additive; existing v0.8.2 code continues to work. The `ExpoE
   / fallback `presentAccessPickerAsync`) for `contacts`. The new
   `ExpoEngineConfig.fullAccessPickers` field overrides auto-discovery when needed. Expo re-checks
   status after picker resolution.
-- **Limited-access detection in Expo engine** — both the literal `limited` status from
-  `requestPermissions()` and the `accessPrivileges: "limited"` field (iOS 14+) now correctly map
-  to the `limited` PermissionStatus. Enables iOS 14+ limited-access workflows on Expo.
+- **Limited-access detection in Expo engine** — the `accessPrivileges: "limited"` field (iOS 14+)
+  now maps to the `limited` PermissionStatus. Enables iOS 14+ limited-access workflows on Expo.
 - **`requestFullAccess()` on testing engine** — simulated via the `TestingEngine` instance
   option `fullAccessResult` (defaults to `"granted"`). Call history includes a `{ permission,
   method: "requestFullAccess" }` entry. Allows test suites to simulate full-access picker flows
@@ -38,12 +159,11 @@ Runtime behavior is additive; existing v0.8.2 code continues to work. The `ExpoE
 ### Changes
 
 - **`usePermissionHandler().requestFullAccess` error message** — names the bundled engines that
-  support it (RNP >=5.5.1, Expo with `expo-media-library`/`expo-contacts`) and notes custom
+  support it (RNP >=4.0.0, Expo with `expo-media-library`/`expo-contacts`) and notes custom
   engines must implement it.
 - **devDependency `react-native-permissions`** raised to `5.6.1` (peer range unchanged at
-  `>=4.0.0`). Supports the Photos framework's `PHPhotoLibrary.presentLimitedLibraryPicker`
-  (iOS 14+) and the Contacts framework's `CNContactStore`-based limited-access picker
-  (`presentContactPickerViewController()`, iOS 18+) bindings for the new pickers.
+  `>=4.0.0`). It has the bindings for Apple's limited photo library picker (iOS 14+) and contact
+  access picker (iOS 18+).
 - **`ExpoEngine` interface** — `requestFullAccess` is now a required member, matching the
   behavior `createExpoEngine()` always provided. Only affects consumers hand-rolling an object
   typed as `ExpoEngine`.
@@ -90,7 +210,7 @@ v0.8.0 only captured internally, plus two documentation additions from post-rele
 
 ### Docs
 
-- New recipe: [speech-recognition](./docs/recipes/speech-recognition.md) — iOS needs both
+- New recipe: [speech-recognition](https://radughitescu.github.io/react-native-permission-handler/recipes/speech-recognition) — iOS needs both
   `MICROPHONE` and `SPEECH_RECOGNITION`; Android needs only `RECORD_AUDIO`. Platform-aware
   sequential flow with stable `id` keys.
 - README: new **App Tracking Transparency timing gotcha** in the iOS Platform gotchas section.
@@ -110,15 +230,14 @@ destructuring `PermissionHandlerResult` is unaffected.
 The **Permission Recovery & State Reliability** release. Every v0.7.0-era recovery path is now
 first-class: openSettings deep-links to the per-permission sub-page on iOS, state updates
 reactively when the user toggles permissions outside your flow, imperative flows get
-render-prop ergonomics, and there's a new `refresh()` escape hatch for corrupted grants.
+render-prop ergonomics, and there's a new `refresh()`.
 
 All changes are additive. Existing v0.7.0 code continues to work.
 
 ### New features
 
 - **`refresh()`** on `PermissionHandlerResult` — force a fresh `engine.request()` bypassing
-  `check()`. Use this when the native status reports `granted` but the permission is
-  functionally broken (e.g. iOS 18 camera/photo corrupted-grant bug). From terminal states
+  `check()`. From terminal states
   (`granted`, `limited`, `denied`, `blocked`, `unavailable`) transitions to `requesting` and
   re-runs the native dialog. From non-terminal states it's a no-op. Backed by a new `REFRESH`
   event in the state machine.
@@ -145,14 +264,14 @@ All changes are additive. Existing v0.7.0 code continues to work.
 
 ### Docs
 
-- New recipe: [recheck-on-foreground](./docs/recipes/recheck-on-foreground.md) — full semantics,
+- New recipe: [recheck-on-foreground](https://radughitescu.github.io/react-native-permission-handler/recipes/recheck-on-foreground) — full semantics,
   blip handling, and guidance on when to enable `recheckOnForeground: true`.
-- New recipe: [stale-permission-state](./docs/recipes/stale-permission-state.md) — workaround
+- New recipe: [stale-permission-state](https://radughitescu.github.io/react-native-permission-handler/recipes/stale-permission-state) — workaround
   for the Expo cold-start stale-`undetermined` bug
   ([expo/expo#42084](https://github.com/expo/expo/issues/42084)).
-- Updated recipe: [background-location](./docs/recipes/background-location.md) now documents the
+- Updated recipe: [background-location](https://radughitescu.github.io/react-native-permission-handler/recipes/background-location) now documents the
   iOS "Always Allow" upgrade path via `openSettings("location")` deep-link.
-- New guide: [iOS Privacy Manifest](./docs/guides/ios-privacy-manifest.md) — `PrivacyInfo.xcprivacy`
+- New guide: [iOS Privacy Manifest](https://radughitescu.github.io/react-native-permission-handler/guides/ios-privacy-manifest) — `PrivacyInfo.xcprivacy`
   boilerplate template and full `Info.plist` usage-description reference.
 - README: new "What this library doesn't cover" section disclaiming HealthKit, OAuth scopes, IAP
   entitlements, push provider tokens, etc.

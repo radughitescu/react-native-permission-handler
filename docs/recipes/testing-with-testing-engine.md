@@ -1,162 +1,137 @@
-# Recipe: testing with `createTestingEngine`
+# Recipe: testing
 
-**Problem.** You're writing unit tests for a screen that uses `usePermissionHandler` or
-`PermissionGate`. You don't want to `vi.mock("react-native-permissions")` or fight TurboModules —
-you just want to drive the hook's state machine through a fake engine with known statuses.
+**Problem.** You want to test a screen that asks for a permission. In a test there is no system
+dialog, and a mock for the native module has to be kept in step with it.
 
-**Solution.** Use `createTestingEngine`. It implements the `PermissionEngine` interface with a
-controllable in-memory status map and a request history for assertions.
+**Solution.** Pass a testing engine. You set the status and the answers of the user, and the engine
+records every call.
 
 ## What you'll use
 
-- [`createTestingEngine`](../api/engines.md#createtestingengineinitialstatuses-options) — from
+- [`createTestingEngine`](../api/engines.md#testing-engine) from
   `react-native-permission-handler/testing`
-- Pass the engine via the `engine` prop on your hook or component. No global state, no mocks.
+- [React Native Testing Library](https://oss.callstack.com/react-native-testing-library/) and Jest
 
-## Basic unit test (Vitest + react-test-renderer)
+## The screen
 
 ```tsx
-import { act, create } from "react-test-renderer";
-import { describe, expect, it } from "vitest";
-import { usePermissionHandler } from "react-native-permission-handler";
-import { createTestingEngine } from "react-native-permission-handler/testing";
+import { Text } from "react-native";
+import { type PermissionEngine, PermissionGate } from "react-native-permission-handler";
 
-function CameraScreen({ engine }: { engine: ReturnType<typeof createTestingEngine> }) {
-  const camera = usePermissionHandler({
-    engine,
+export function ScannerScreen({ engine }: { engine?: PermissionEngine }) {
+  return (
+    <PermissionGate
+      engine={engine}
+      permission="camera"
+      prePrompt={{
+        title: "Scan QR codes",
+        message: "The app uses the camera to read QR codes.",
+      }}
+      blockedPrompt={{
+        title: "Camera is off",
+        message: "You can turn on camera access in Settings.",
+      }}
+      fallback={<Text>Enter the code by hand</Text>}
+    >
+      <Text>Point the camera at a code</Text>
+    </PermissionGate>
+  );
+}
+```
+
+## The tests
+
+```tsx
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { createTestingEngine } from "react-native-permission-handler/testing";
+import { ScannerScreen } from "./scanner-screen";
+
+it("opens the scanner when the user allows the camera", async () => {
+  const engine = createTestingEngine({ camera: "denied" });
+  await render(<ScannerScreen engine={engine} />);
+
+  engine.setAnswer("camera", "granted");
+  await fireEvent.press(await screen.findByText("Continue"));
+
+  expect(await screen.findByText("Point the camera at a code")).toBeTruthy();
+});
+
+it("offers the manual way when the user refuses", async () => {
+  const engine = createTestingEngine({ camera: "denied" });
+  await render(<ScannerScreen engine={engine} />);
+
+  engine.setAnswer("camera", "blocked");
+  await fireEvent.press(await screen.findByText("Continue"));
+
+  expect(await screen.findByText("Enter the code by hand")).toBeTruthy();
+});
+
+it("sends the user to Settings when the dialog no longer appears", async () => {
+  const engine = createTestingEngine({ camera: "blocked" });
+  await render(<ScannerScreen engine={engine} />);
+
+  await fireEvent.press(await screen.findByText("Open Settings"));
+
+  expect(engine.getRequestHistory()).toContainEqual({
     permission: "camera",
-    prePrompt: { title: "Camera", message: "…" },
-    blockedPrompt: { title: "Blocked", message: "…" },
-  });
-  return null;
-}
-
-describe("camera flow", () => {
-  it("transitions denied -> prePrompt -> granted", async () => {
-    const engine = createTestingEngine({ camera: "denied" });
-    const tree = create(<CameraScreen engine={engine} />);
-
-    // Wait for the initial check() to resolve.
-    await act(async () => {});
-
-    // After the check, the hook should have asked the engine.
-    expect(engine.getRequestHistory()).toEqual([{ permission: "camera", method: "check" }]);
-
-    // Flip the status — the next request() should return granted.
-    engine.setStatus("camera", "granted");
-
-    tree.unmount();
+    method: "openSettings",
   });
 });
 ```
 
-## Driving a full flow
+## Statuses and answers
 
-```tsx
-import { render } from "@testing-library/react-native";
-import { createTestingEngine } from "react-native-permission-handler/testing";
-import { PermissionGate } from "react-native-permission-handler";
+- `setAnswer()` decides how the user answers the next dialog: `"granted"`, `"limited"`, `"blocked"`
+  for a refusal on iOS, or `"denied"` for a first refusal on Android.
+- `setStatus()` changes the status itself, as if the user had been in Settings. With `"blocked"`, no
+  dialog can appear, so the next request opens the blocked prompt.
+- A permission without a status is `denied` for `check()` and for `request()`, so a status that you
+  forgot does not turn into access. With `createTestingEngine({}, { autoGrantUnset: true })`,
+  `request()` grants it instead.
+- `requestFullAccess()` sets the status to `granted`. Choose another result with
+  `createTestingEngine({ contacts: "limited" }, { fullAccessResult: "limited" })`.
+- `engine.reset()` restores the first statuses, and clears the history and the answers.
 
-const engine = createTestingEngine({ camera: "denied" });
+**Gotcha:** on iOS, a request reads the status before it asks. The history of the engine then holds a
+`check` before each `request`.
 
-render(
-  <PermissionGate
-    engine={engine}
-    permission="camera"
-    prePrompt={{ title: "Camera", message: "…" }}
-    blockedPrompt={{ title: "Blocked", message: "…" }}
-  >
-    <Text>Camera on</Text>
-  </PermissionGate>,
-);
+**Gotcha:** an engine that answers at once looks like Android without a dialog. When you test with
+`Platform.OS` set to `"android"`, a `blocked` answer to a request opens the blocked prompt, and a
+`blocked` answer to the first check leads to the pre-prompt.
 
-// Simulate the user allowing access:
-engine.setStatus("camera", "granted");
+**Gotcha:** on iOS, `LimitedUpgradePrompt` calls `onUpgrade` when its modal has closed. The modal in
+the Jest setup of React Native never reports that, so the call comes after two seconds. Use fake
+timers, or give `waitFor` a longer `timeout`.
 
-// Assert the request() history was called exactly once:
-expect(engine.getRequestHistory().filter((e) => e.method === "request")).toHaveLength(1);
-```
+## Without passing the engine through
 
-## API surface
-
-```ts
-interface TestingEngine extends PermissionEngine {
-  requestFullAccess(permission: string): Promise<PermissionStatus>;
-  setStatus(permission: string, status: PermissionStatus): void;
-  getRequestHistory(): Array<{
-    permission: string;
-    method: "check" | "request" | "openSettings" | "requestFullAccess";
-  }>;
-  reset(): void;
-}
-```
-
-- `setStatus` flips the stored status for a given permission key. Takes effect on the next
-  `check()` or `request()`.
-- `getRequestHistory` returns the full ordered history of calls — useful for "did we call request
-  exactly once after the user tapped Allow?" style assertions.
-- `requestFullAccess` simulates the limited → full-access picker: it records a
-  `{ permission, method: "requestFullAccess" }` history entry and sets the permission's status to
-  the `fullAccessResult` option (default `"granted"`).
-- `reset` clears the history and restores the `initialStatuses` map.
-
-## Per-permission defaults
+When the screen has no `engine` prop, set the default engine in the setup of the test. Create a new
+engine for each test, because the library remembers the answers of an engine:
 
 ```ts
-const engine = createTestingEngine({
-  camera: "granted",
-  microphone: "denied",
-  location: "blocked",
+import { setDefaultEngine } from "react-native-permission-handler";
+import { type TestingEngine, createTestingEngine } from "react-native-permission-handler/testing";
+
+let engine: TestingEngine;
+
+beforeEach(() => {
+  engine = createTestingEngine({ camera: "denied" });
+  setDefaultEngine(engine);
 });
 ```
 
-Anything not in `initialStatuses` defaults to `"denied"` for **both** `check()` and `request()`.
-Defaults are symmetric on purpose — a permission you forgot to set up won't silently grant on
-`request()` and mask a missing test setup.
+## Storybook
 
-### Opt-in: `autoGrantUnset` for happy-path shortcuts
-
-If you want `request()` to auto-grant unseeded permissions (useful when you only care about
-testing the grant path and don't want to enumerate every permission), pass
-`{ autoGrantUnset: true }`:
+`createNoopEngine` always gives the same answer, which is enough for a story:
 
 ```ts
-const engine = createTestingEngine({}, { autoGrantUnset: true });
-
-await engine.check("camera");   // "denied" (symmetric default)
-await engine.request("camera"); // "granted" (because autoGrantUnset is on)
-```
-
-### Opt-in: `fullAccessResult` for testing the limited → full-access upgrade
-
-Drive `handler.requestFullAccess()` flows (limited photo access, limited contacts access) without
-a real native picker:
-
-```ts
-const engine = createTestingEngine(
-  { camera: "limited" },
-  { fullAccessResult: "granted" },
-);
-
-await engine.requestFullAccess("camera"); // "granted"
-engine.getRequestHistory(); // [{ permission: "camera", method: "requestFullAccess" }]
-```
-
-`fullAccessResult` defaults to `"granted"`. Set it to `"limited"` to assert your UI's fallback
-behavior when the user re-opens the picker but doesn't upgrade.
-
-## Using `createNoopEngine` for Storybook and web
-
-For Storybook stories and web builds, use `createNoopEngine` instead — it always returns
-`"granted"` (or whatever you pass) without tracking history, so UI never blocks on the permission
-flow.
-
-```ts
+import { setDefaultEngine } from "react-native-permission-handler";
 import { createNoopEngine } from "react-native-permission-handler/noop";
+
 setDefaultEngine(createNoopEngine("granted"));
 ```
 
 ## See also
 
-- [Engines reference](../api/engines.md) for the full engine interface and resolution order.
-- [`usePermissionHandler` reference](../api/use-permission-handler.md) for the hook under test.
+- [Engines](../api/engines.md)
+- [`PermissionGate`](../api/permission-gate.md)

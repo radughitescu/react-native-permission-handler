@@ -1,139 +1,143 @@
-# Recipe: limited photo access + upgrade
+# Recipe: limited photo access
 
-**Problem.** On iOS 14+, users can grant "Selected Photos" (partial) access to the photo library.
-The feature works, but you want to let users upgrade to full access without forcing them through
-Settings.
+**Problem.** The user shares only some photos with your app, with "Limit Access" on iOS or "Allow
+limited access" on Android 14 and later. That works until the user looks for a photo that is not
+among them.
 
-**Solution.** Detect the `limited` state, render a branded upgrade prompt, and call
-`requestFullAccess()` on the hook result. The engine opens the native Limited Photo Picker (on
-iOS 15+) or re-presents the upgrade dialog.
+**Solution.** Show the shared photos, and next to them a button that opens the system picker.
+`requestFullAccess()` does that, and the user can add photos without a visit to Settings.
+
+If your app needs a photo only now and then, such as a profile picture, you need no permission at
+all. The system photo picker, for example `launchImageLibraryAsync()` from `expo-image-picker`, gives
+you the photos that the user selects.
 
 ## What you'll use
 
-- [`usePermissionHandler`](../api/use-permission-handler.md) — `isLimited` and `requestFullAccess`
-- [`PermissionGate`](../api/permission-gate.md) — `renderLimited` prop
-- `LimitedUpgradePrompt` — default upgrade modal
+- [`PermissionGate`](../api/permission-gate.md) with `renderLimited`
+- [`requestFullAccess()`](../api/use-permission-handler.md#actions)
+- [`expo-media-library`](https://docs.expo.dev/versions/latest/sdk/media-library/)
 
 ## Code
 
 ```tsx
-import React from "react";
-import { Text, View } from "react-native";
-import {
-  LimitedUpgradePrompt,
-  PermissionGate,
-  usePermissionHandler,
-} from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
+import * as MediaLibrary from "expo-media-library";
+import { useEffect, useReducer } from "react";
+import { Button, View } from "react-native";
+import { PermissionGate } from "react-native-permission-handler";
 
-export function ProfilePhotoPicker() {
+export function PhotosScreen() {
   return (
     <PermissionGate
-      permission={Permissions.PHOTO_LIBRARY}
+      permission="mediaLibrary"
       prePrompt={{
-        title: "Photo access",
-        message: "We need access to your photos so you can pick a profile picture.",
+        title: "Your photos",
+        message: "Choose the photos for your album.",
       }}
       blockedPrompt={{
-        title: "Photos blocked",
-        message: "Enable photo access for this app in Settings.",
+        title: "Photos are off",
+        message: "You can turn on photo access in Settings.",
       }}
-      renderLimited={(handler) => (
-        <View>
-          <PhotoPicker />
-          <LimitedUpgradePrompt
-            visible
-            title="Allow full access?"
-            message="You gave access to a few photos. Allow full access to choose from your whole library."
-            upgradeLabel="Allow Full Access"
-            dismissLabel="Keep current selection"
-            onUpgrade={async () => {
-              await handler.requestFullAccess();
-            }}
-            onDismiss={handler.dismissBlocked}
-          />
-        </View>
-      )}
+      renderLimited={(photos) => <LimitedPhotos selectMore={photos.requestFullAccess} />}
     >
-      <PhotoPicker />
+      <PhotoGrid />
     </PermissionGate>
   );
 }
 
-function PhotoPicker() {
-  return <Text>Picker goes here</Text>;
+function LimitedPhotos({ selectMore }: { selectMore: () => Promise<unknown> }) {
+  const [version, reload] = useReducer((current: number) => current + 1, 0);
+
+  useEffect(() => {
+    const subscription = MediaLibrary.addListener(reload);
+    return () => subscription.remove();
+  }, []);
+
+  return (
+    <View>
+      <PhotoGrid key={version} />
+      <Button
+        title="Select more photos"
+        onPress={async () => {
+          await selectMore();
+          reload();
+        }}
+      />
+    </View>
+  );
 }
 ```
 
-## Using the hook directly
+The status is `limited` before and after the picker, so the hook has nothing new to report. Load the
+photos again yourself, as `key={version}` does here. On Android, `requestFullAccess()` resolves when
+the user has finished. On iOS it resolves as soon as the picker opens, and the listener reports the
+new selection.
 
-If you need more control than `PermissionGate` provides:
+## App config
+
+```json
+{
+  "plugins": [
+    [
+      "expo-media-library",
+      {
+        "photosPermission": "Your photos appear in the album that you create.",
+        "granularPermissions": ["photo", "video"],
+        "preventAutomaticLimitedAccessAlert": true
+      }
+    ]
+  ]
+}
+```
+
+- `granularPermissions`: without it, Android 13 and later also ask for access to music and audio.
+  Keep `"video"` even if you show photos only, because the picker on Android 14 needs both.
+- `preventAutomaticLimitedAccessAlert`: without it, iOS brings up its own question about more
+  photos after the app starts.
+
+## With a prompt instead of a button
+
+`LimitedUpgradePrompt` is a modal with the same offer. Keep its visibility in your own state:
 
 ```tsx
-function PhotoUploadScreen() {
-  const photos = usePermissionHandler({
-    permission: Permissions.PHOTO_LIBRARY,
-    prePrompt: { title: "Photos", message: "Needed to upload." },
-    blockedPrompt: { title: "Blocked", message: "Enable in Settings." },
-  });
+import { useState } from "react";
+import { LimitedUpgradePrompt } from "react-native-permission-handler";
 
-  if (photos.isLimited) {
-    return (
-      <View>
-        <PhotoPicker />
-        <Button
-          title="Allow full access"
-          onPress={async () => {
-            const next = await photos.requestFullAccess();
-            if (next === "granted") {
-              analytics.track("photo_upgrade_granted");
-            }
-          }}
-        />
-      </View>
-    );
-  }
+function MorePhotosPrompt({ onSelectMore }: { onSelectMore: () => void }) {
+  const [isOpen, setIsOpen] = useState(true);
 
-  if (photos.isGranted) return <PhotoPicker />;
-  return null;
+  return (
+    <LimitedUpgradePrompt
+      visible={isOpen}
+      title="Missing a photo?"
+      message="This app sees only the photos that you selected."
+      onUpgrade={() => {
+        setIsOpen(false);
+        onSelectMore();
+      }}
+      onDismiss={() => setIsOpen(false)}
+    />
+  );
 }
 ```
 
-## Why `isGranted` is still `true` in `limited`
+**Gotcha:** iOS closes the picker together with a modal that is on its way out. The component above
+waits until it is gone before it calls `onUpgrade`. With a `Modal` of your own, call
+`requestFullAccess()` in its `onDismiss`.
 
-For backward compatibility, `isGranted` returns `true` for both `granted` and `limited` — existing
-code that only branches on `isGranted` keeps working. Use `isLimited` to detect the narrower case,
-or branch directly on `state` if you want exclusive behavior.
+## Differences between the backends
 
-## Engine requirements
+| | `expo-media-library` | `react-native-permissions` |
+|---|----------------------|----------------------------|
+| Permission | `"mediaLibrary"` | `Permissions.PHOTO_LIBRARY` from `/rnp` |
+| iOS 14 and later | Resolves when the picker opens. | Resolves when the picker closes, so you need no listener. |
+| Android 14 and later | Opens the system dialog again. The user can also allow all photos there. | Does not report `limited`. With `READ_MEDIA_VISUAL_USER_SELECTED` in the manifest, a selection counts as a refusal. Without it, the status is `granted` until some time after the app goes to the background. |
 
-`requestFullAccess()` delegates to `engine.requestFullAccess()`, which is optional on the
-`PermissionEngine` interface.
+`requestFullAccess()` throws on older systems. The status is never `limited` there, so the button
+does not appear.
 
-- **RNP engine** (`createRNPEngine`) — supported for `Permissions.PHOTO_LIBRARY` via
-  `openPhotoPicker()`, the native Limited Photo Picker. Requires
-  `react-native-permissions` >= 5.5.1. **Gotcha:** on an older `react-native-permissions` version
-  the engine throws a descriptive error naming the missing export and the required version floor,
-  instead of silently no-op'ing.
-- **Expo engine** (`createExpoEngine`) — supported end-to-end. Auto-discovers `expo-media-library`
-  and calls its `presentPermissionsPicker` (or the legacy `presentPermissionsPickerAsync`) for the
-  `mediaLibrary` and `imagePickerMediaLibrary` keys. Override the picker via
-  `config.fullAccessPickers`.
-- **Testing engine** (`createTestingEngine`) — simulates the picker: `requestFullAccess()` records
-  a `"requestFullAccess"` history entry and sets the permission's status to the
-  `fullAccessResult` option (default `"granted"`).
-- **Custom engine** — implement `requestFullAccess` on your adapter (e.g. wrap your own native
-  shim around the iOS 15+ limited picker API).
+**Important:** the iOS picker changes the selection only. The user can allow all photos in Settings.
 
-Both the RNP and Expo engines re-check the permission's status after the picker resolves and
-return the normalized result, so `requestFullAccess()`'s return value always reflects the real
-post-picker state rather than an assumption that the user upgraded.
+## See also
 
-See the [engines reference](../api/engines.md) for details.
-
-## Android note
-
-On Android, there is no concept of "limited" photo access at the permission level. The
-`READ_MEDIA_VISUAL_USER_SELECTED` permission behaves like a separate permission rather than a
-partial grant, so the hook will usually stay in `granted` on Android for this flow. The
-`renderLimited` branch only fires on iOS.
+- [Limited contacts access](./limited-contacts.md)
+- [Limited access by engine](../api/engines.md#limited-access)

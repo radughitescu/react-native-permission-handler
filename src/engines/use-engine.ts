@@ -1,10 +1,7 @@
 import type { PermissionEngine } from "../types";
+import { getAutoEngine } from "./auto";
 import { getDefaultEngine } from "./resolve";
-import { getRNPFallbackEngine } from "./rnp-fallback";
 
 export function resolveEngine(configEngine?: PermissionEngine): PermissionEngine {
-  if (configEngine) return configEngine;
-  const global = getDefaultEngine();
-  if (global) return global;
-  return getRNPFallbackEngine();
+  return configEngine ?? getDefaultEngine() ?? getAutoEngine();
 }

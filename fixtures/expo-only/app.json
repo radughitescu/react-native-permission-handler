@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "expo-only",
+    "slug": "expo-only",
+    "platforms": ["ios", "android"],
+    "ios": {
+      "bundleIdentifier": "com.example.expoonly"
+    },
+    "android": {
+      "package": "com.example.expoonly"
+    }
+  }
+}
