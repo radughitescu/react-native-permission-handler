@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://radughitescu.github.io/react-native-permission-handler/guide/troubleshooting
+    about: Solutions for the messages in the log and for other common problems

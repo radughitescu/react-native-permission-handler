@@ -1,0 +1,39 @@
+name: Bug
+description: Something does not work as the documentation says
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code
+      description: The component that asks for the permission, as short as possible
+      render: tsx
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Add `configurePermissions({ onEvent: console.log })` to the start of your app, repeat the problem, and paste the output."
+      render: text
+  - type: input
+    id: device
+    attributes:
+      label: Device and system
+      placeholder: iPhone 17, iOS 26.5
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The output of `npm ls react-native expo react-native-permission-handler react-native-permissions`
+      render: text
+    validations:
+      required: true

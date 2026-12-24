@@ -1,7 +1,7 @@
 {
   "name": "react-native-permission-handler",
   "version": "0.11.0",
-  "description": "Permission flows for React Native and Expo: a pre-prompt before the system dialog, a way back through Settings, and a fresh status when the user returns. The defaults follow Apple's and Google's guidance.",
+  "description": "Ask for permissions in React Native and Expo with one call. The explanation, the system dialog, and the way through Settings are included.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
