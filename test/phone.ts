@@ -81,6 +81,9 @@ export class Phone {
     reactNative.Platform.OS = os;
     reactNative.Platform.Version = os === "ios" ? "18.0" : 36;
     reactNative.Linking.openSettings.mockImplementation(async () => this.#openSettings());
+    reactNative.TurboModuleRegistry.get.mockImplementation((name) =>
+      os === "android" && name === "PermissionsAndroid" ? this.#androidModule() : null,
+    );
     for (const name of Object.keys(packages)) Reflect.deleteProperty(packages, name);
     Object.assign(
       packages,
@@ -183,7 +186,9 @@ export class Phone {
   #decide(name: string, choice: Choice) {
     if (choice === "closed") return;
     this.#access.set(name, choice);
-    if (choice === "refused") this.#refusals.set(name, (this.#refusals.get(name) ?? 0) + 1);
+    const isPartial = name === "photos" && choice === "limited";
+    if (choice !== "refused" && !isPartial) return;
+    this.#refusals.set(name, (this.#refusals.get(name) ?? 0) + 1);
   }
 
   #canAsk(name: string): boolean {
@@ -192,8 +197,9 @@ export class Phone {
       const isAfterOnce = name === "backgroundLocation" && this.#read("location") !== "granted";
       return access === "undetermined" && !isAfterOnce;
     }
-    const isComplete = access === "granted" || access === "once";
-    return !isComplete && (this.#refusals.get(name) ?? 0) < 2;
+    if (access === "granted" || access === "once") return false;
+    const hasPicker = name === "photos" && access === "limited";
+    return hasPicker || (this.#refusals.get(name) ?? 0) < 2;
   }
 
   #hasAccess(name: string): boolean {
@@ -237,6 +243,13 @@ export class Phone {
 
   #hasRationale(name: string): boolean {
     return this.#refusals.get(name) === 1;
+  }
+
+  #androidModule() {
+    return {
+      shouldShowRequestPermissionRationale: async (nativeName: string) =>
+        this.#hasRationale(this.#nameOf(nativeName)),
+    };
   }
 
   #nativeStatus(name: string, isAnswer: boolean): CheckedStatus {
@@ -316,10 +329,11 @@ export class Phone {
       return { status: access === "refused" ? "denied" : "undetermined", canAskAgain };
     }
     const isLimited = access === "limited";
+    const hasPrivileges = name === "photos" || name === "contacts";
     return {
       status: "granted",
       canAskAgain: true,
-      ...(name === "photos" ? { accessPrivileges: isLimited ? "limited" : "all" } : {}),
+      ...(hasPrivileges ? { accessPrivileges: isLimited ? "limited" : "all" } : {}),
       ...(name === "location" ? { [this.os]: { accuracy: isLimited ? "reduced" : "full" } } : {}),
     };
   }
@@ -362,6 +376,12 @@ export class Phone {
         ...functionsFor("photos", "getPermissionsAsync", "requestPermissionsAsync"),
         presentPermissionsPicker: async () => {
           this.pickers.push("photos");
+        },
+      },
+      "expo-contacts": {
+        ...functionsFor("contacts", "getPermissionsAsync", "requestPermissionsAsync"),
+        presentAccessPickerAsync: async () => {
+          this.pickers.push("contacts");
         },
       },
       "expo-tracking-transparency": functionsFor(

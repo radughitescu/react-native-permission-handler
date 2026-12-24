@@ -9,7 +9,7 @@ import {
   readExpoStatus,
 } from "./expo";
 import { loadNativePermissions } from "./load-package";
-import { askAndroid, askNativePermissions } from "./native";
+import { askAndroid, askNativePermissions, remembersRefusal } from "./native";
 import { NOTIFICATIONS, type NativePlan, nativePlan, stepsOf } from "./native-plan";
 import { reportMistake } from "./warn-once";
 
@@ -18,6 +18,7 @@ export type DialogProof = "status" | "absence" | "time";
 export interface SystemAnswer {
   status: CheckedStatus;
   sawDialog?: boolean;
+  wasRefused?: boolean;
 }
 
 export interface SystemStep {
@@ -50,6 +51,7 @@ const KNOWN_NAMES = [
   "tracking",
 ];
 
+const BACKGROUND_LOCATION = "android.permission.ACCESS_BACKGROUND_LOCATION";
 const WIDENED_BY_ANDROID = new Set(["photos", "videos", "location"]);
 const WIDENED_BY_IOS = new Set(["photos", "videos", "contacts"]);
 
@@ -84,12 +86,17 @@ function settledStep(id: string, status: CheckedStatus, explain = () => {}): Sys
   };
 }
 
+function namesWithMemory(plan: NativePlan | null): readonly string[] {
+  return manifestNames(plan).filter((name) => name !== BACKGROUND_LOCATION);
+}
+
 function askedStep(
   id: string,
   plan: NativePlan | null,
   check: () => Promise<CheckedStatus>,
   request: () => Promise<CheckedStatus>,
 ): SystemStep {
+  const names = namesWithMemory(plan);
   return {
     id,
     name: id,
@@ -98,7 +105,12 @@ function askedStep(
     asksFor: plan === null || typeof plan === "string" ? [id] : plan.ask,
     manifestNames: manifestNames(plan),
     check,
-    request: async () => ({ status: await request() }),
+    async request() {
+      const wasRefused = await remembersRefusal(names);
+      const status = await request();
+      const sawDialog = wasRefused || (names.length > 0 && status === "denied") || undefined;
+      return { status, sawDialog, wasRefused };
+    },
   };
 }
 
@@ -232,7 +244,9 @@ export async function openWiderAccess(name: string): Promise<boolean> {
   const askAgain = isAndroid && canWiden(name) ? findStep(name).request : null;
   const open = findExpoPicker(name) ?? findNativePicker(name) ?? askAgain;
   if (!open) return false;
+  const plan = nativePlan(name, Platform.OS, platformVersion());
+  const wasRefused = await remembersRefusal(namesWithMemory(plan));
   const startedAt = Date.now();
   await open();
-  return !isAndroid || Date.now() - startedAt >= FASTEST_HUMAN_ACTION_MS;
+  return !isAndroid || wasRefused || Date.now() - startedAt >= FASTEST_HUMAN_ACTION_MS;
 }

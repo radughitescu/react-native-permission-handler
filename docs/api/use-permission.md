@@ -47,7 +47,7 @@ pre-prompt, and a development build logs an error.
 | `request` | `() => Promise<boolean>` | Asks for the permission, with the prompts and dialogs that this takes. Resolves with `true` when there is access, and with `false` when there is none. Never rejects. |
 | `check` | `() => Promise<PermissionStatus>` | Reads the status again, and opens nothing. The library does this by itself when a component mounts and when the user returns to the app. |
 | `openSettings` | `() => Promise<void>` | Opens the settings page of the app. |
-| `requestMore` | `() => Promise<void>` | For `limited` access. Opens the picker for more photos or contacts, the dialog for the precise location on Android, or Settings when nothing else can help. Does nothing for any other status. |
+| `requestMore` | `() => Promise<void>` | For `limited` access. Opens the picker for more photos or contacts, or the dialog for the precise location on Android. Opens Settings when there is no picker, or when several permissions of a list are `limited` on iOS. Does nothing for any other status. |
 
 The functions stay the same between renders, so an effect can depend on them. The object itself
 changes only when a status changes.

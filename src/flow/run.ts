@@ -15,14 +15,8 @@ import {
   pauseBeforePrompt,
 } from "./prompt-slot";
 import { countRefusals, rememberRefusal, subscribeToRefusals, wereJustRefused } from "./refusals";
-import {
-  checkRelated,
-  checkSteps,
-  conditionOfStep,
-  statusOfStep,
-  subscribeToStatuses,
-} from "./statuses";
-import { askSystem, openRequestFor } from "./system-dialog";
+import { checkSteps, conditionOfStep, statusOfStep, subscribeToStatuses } from "./statuses";
+import { type OpenRequest, askSystem, isOpen, openRequestFor } from "./system-dialog";
 import { type Turn, takeTurn } from "./turns";
 
 export interface RunContext {
@@ -49,7 +43,7 @@ export function startRun(context: RunContext): Run {
   let latestPrompt: (OpenedPrompt & { kind: PromptKind }) | null = null;
   let needsPrePrompt = true;
   let hadToWait = false;
-  let isAbandoned = false;
+  let awaited: OpenRequest | null = null;
   let wake = () => {};
 
   const report = (type: PermissionEvent["type"]) => {
@@ -73,8 +67,8 @@ export function startRun(context: RunContext): Run {
     turn = null;
   };
 
-  const letOthersGoOn = () => {
-    isAbandoned = true;
+  const letOthersGoOn = (openRequest: OpenRequest) => {
+    awaited = openRequest;
     releaseTurn();
   };
 
@@ -152,35 +146,34 @@ export function startRun(context: RunContext): Run {
       return true;
     }
     if (statusOfStep(step.id) !== "blocked") closePrompt();
-    const result = await askSystem(step, letOthersGoOn);
+    const openRequest: OpenRequest = askSystem(step, () => letOthersGoOn(openRequest));
+    const result = await openRequest;
     if (!result) return false;
     const { status, sawDialog } = result;
     if (sawDialog) needsPrePrompt = false;
-    if (hasAccess(status)) {
-      await checkRelated(step);
-      return true;
-    }
-    return status === "blocked" && !sawDialog;
+    return hasAccess(status) || (status === "blocked" && !sawDialog);
   }
 
   async function run(): Promise<boolean> {
     await checkSteps(steps);
     for (;;) {
+      awaited = null;
       const showsPrePrompt = needsPrePrompt && slot !== null && findPrompt("prePrompt") !== null;
       const conditions = steps.map((step) => conditionOfStep(step.id));
       const next = nextStep(conditions, showsPrePrompt);
       if (next.type === "done") return next.isGranted;
       if (isGone() || wasRefusedElsewhere()) return false;
       turn ??= takeTurn(giveWay);
+      if (turn.isLost()) return false;
       if (!turn.isMine()) {
         hadToWait = true;
-        if (!(await Promise.race([turn.ready, nextChange()]))) return false;
+        await Promise.race([turn.ready, nextChange()]);
         continue;
       }
       const needed = steps.filter((_, index) => conditions[index] !== "granted");
       const openRequest = hadToWait && needed.map(openRequestFor).find((request) => request);
       if (openRequest) {
-        letOthersGoOn();
+        letOthersGoOn(openRequest);
         await Promise.race([openRequest, nextChange()]);
         continue;
       }
@@ -202,14 +195,11 @@ export function startRun(context: RunContext): Run {
 
   return {
     result,
-    isAbandoned: () => isAbandoned,
+    isAbandoned: () => awaited !== null && isOpen(awaited),
     nudge() {
       turn?.knock();
       if (slot?.isIgnored()) slot.remount();
     },
-    leave() {
-      if (!turn?.isMine()) releaseTurn();
-      latestPrompt?.close();
-    },
+    leave: wakeUp,
   };
 }

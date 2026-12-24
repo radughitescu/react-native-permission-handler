@@ -21,10 +21,11 @@ export function afterAnswer(
   knowledge: Knowledge,
   status: CheckedStatus,
   sawDialog: boolean,
+  wasRefused = knowledge.dialog === "refused",
 ): Knowledge {
   if (hasAccess(status) || status === "unavailable") return afterCheck(knowledge, status);
   if (status === "denied") return { reported: status, dialog: "refused", unclearAnswers: 0 };
-  if (!sawDialog || knowledge.dialog === "refused") {
+  if (!sawDialog || wasRefused) {
     return { reported: status, dialog: "gone", unclearAnswers: 0 };
   }
   return { reported: status, dialog: "unclear", unclearAnswers: knowledge.unclearAnswers + 1 };

@@ -3,88 +3,97 @@ import { hasAccess } from "../core/status";
 import { LONGEST_SILENCE_MS } from "../core/timing";
 import { currentSystem } from "../system/current-system";
 import { reportMistake } from "../system/warn-once";
-import type { AnyPermission, PermissionStatus } from "../types";
+import type { AnyPermission } from "../types";
 import { checkAll, nameOf, openSettingsFor, uniqueSteps } from "./actions";
 import { watchForeground } from "./foreground";
 import { rememberRefusal } from "./refusals";
-import { readStep } from "./statuses";
-import { takeTurn } from "./turns";
+import { type Turn, takeTurn } from "./turns";
 
 export interface MoreRequest {
   result: Promise<void>;
   isOver: () => boolean;
 }
 
-async function isLimited(permission: AnyPermission): Promise<boolean> {
-  return (await checkAll([permission])) === "limited";
+type Permissions = readonly AnyPermission[];
+
+async function findLimited(permissions: Permissions): Promise<Permissions> {
+  const statuses = await Promise.all(permissions.map((permission) => checkAll([permission])));
+  return permissions.filter((_, index) => statuses[index] === "limited");
+}
+
+function nativeNames(permission: AnyPermission): readonly string[] {
+  return uniqueSteps([permission]).flatMap((step) => step.asksFor);
+}
+
+function shareOnePicker(limited: Permissions): boolean {
+  const [first = [], ...others] = limited.map(nativeNames);
+  return others.every((names) => names.some((name) => first.includes(name)));
 }
 
 async function openPicker(permission: AnyPermission): Promise<boolean> {
   try {
     const didOpen = await currentSystem().openWiderAccess(nameOf(permission));
-    return didOpen || !(await isLimited(permission));
+    return didOpen || (await checkAll([permission])) !== "limited";
   } catch (error) {
     reportMistake("package-failed", `Asking for more of "${nameOf(permission)}" failed.`, error);
     return false;
   }
 }
 
-async function noticeRefusal(permission: AnyPermission): Promise<void> {
-  const steps = uniqueSteps([permission]);
-  const statuses = await Promise.all(steps.map(readStep));
-  const isRefused = (status?: PermissionStatus | null) =>
-    status === "denied" || status === "blocked";
-  const refused = steps.filter((_, index) => isRefused(statuses[index]));
-  if (refused.length > 0) rememberRefusal(refused);
-}
-
-export function startMore(
-  permissions: readonly AnyPermission[],
-  isGone: () => boolean,
-): MoreRequest {
+export function startMore(permissions: Permissions, isGone: () => boolean): MoreRequest {
+  let turn: Turn | null = null;
   let isOver = false;
 
-  async function openInTurn(permission: AnyPermission): Promise<boolean> {
-    const turn = takeTurn(() => {});
-    if (!(await turn.ready) || isGone()) {
-      turn.release();
-      return true;
-    }
-    const isEnough = await new Promise<boolean>((resolve) => {
-      const end = (didOpen: boolean) => {
+  const end = () => {
+    isOver = true;
+    turn?.release();
+  };
+
+  function openPatiently(permission: AnyPermission): Promise<boolean> {
+    return new Promise((resolve) => {
+      const finish = (isEnough: boolean) => {
         watch.stop();
-        resolve(didOpen);
+        resolve(isEnough);
       };
       const watch = watchForeground(LONGEST_SILENCE_MS, () => {
-        if (Platform.OS === "android") return end(true);
-        isOver = true;
-        turn.release();
+        if (Platform.OS === "android") finish(true);
+        else end();
       });
-      void openPicker(permission).then(end);
+      void openPicker(permission).then(finish);
     });
-    await noticeRefusal(permission);
-    turn.release();
-    return isEnough;
+  }
+
+  async function openAll(limited: Permissions): Promise<Permissions> {
+    const stillLimited = new Set<string>();
+    const onlyInSettings: AnyPermission[] = [];
+    for (const permission of limited) {
+      const names = nativeNames(permission);
+      const wasOpened = names.some((name) => stillLimited.has(name));
+      if (wasOpened || (await checkAll([permission])) === "granted") continue;
+      if (isGone()) return [];
+      if (!(await openPatiently(permission))) onlyInSettings.push(permission);
+
+      const status = await checkAll([permission]);
+      if (!hasAccess(status)) {
+        rememberRefusal(uniqueSteps([permission]));
+        return [];
+      }
+      if (status === "limited") for (const name of names) stillLimited.add(name);
+    }
+    return onlyInSettings;
   }
 
   async function run(): Promise<void> {
-    const wereLimited = await Promise.all(permissions.map(isLimited));
-    const stillLimited = new Set<string>();
-    const onlyInSettings: AnyPermission[] = [];
-    for (const permission of permissions.filter((_, index) => wereLimited[index])) {
-      const names = uniqueSteps([permission]).flatMap((step) => step.asksFor);
-      const wasOpened = names.some((name) => stillLimited.has(name));
-      if (wasOpened || (await checkAll([permission])) === "granted") continue;
-      if (!(await openInTurn(permission))) onlyInSettings.push(permission);
-      const status = await checkAll([permission]);
-      if (!hasAccess(status)) return;
-      if (status === "limited") for (const name of names) stillLimited.add(name);
-    }
-    if (onlyInSettings.length > 0) await openSettingsFor(onlyInSettings);
+    if ((await findLimited(permissions)).length === 0) return;
+    turn = takeTurn(() => {});
+    await turn.ready;
+    if (turn.isLost()) return;
+
+    const limited = await findLimited(permissions);
+    const canOpenAll = Platform.OS === "android" || shareOnePicker(limited);
+    const onlyInSettings = canOpenAll ? await openAll(limited) : limited;
+    if (onlyInSettings.length > 0 && !isGone()) await openSettingsFor(onlyInSettings);
   }
 
-  const result = run().finally(() => {
-    isOver = true;
-  });
-  return { result, isOver: () => isOver };
+  return { result: run().finally(end), isOver: () => isOver };
 }

@@ -1,3 +1,4 @@
+import { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catchRejections, resetHarness, spyOnConsole } from "../../test/harness";
 import { Phone, pass, settle } from "../../test/phone";
@@ -587,6 +588,66 @@ describe.each(ANDROIDS)("a refusal on %s with %s", (os, source) => {
     await camera.request();
     expect(phone.requests).toHaveLength(2);
     expect(camera.texts()).toEqual(BLOCKED_PROMPT.android);
+  });
+
+  it("within a second is still a refusal, not a missing dialog", async () => {
+    const types: string[] = [];
+    configurePermissions({ onEvent: ({ type }) => types.push(type) });
+    const camera = openPermission("camera");
+    for (const status of ["denied", "blocked"]) {
+      const answer = await camera.request();
+      await phone.refuse(300);
+      expect(answer.value).toBe(false);
+      expect(camera.texts()).toEqual([]);
+      expect(camera.current.status).toBe(status);
+    }
+    expect(types.filter((type) => type === "dialogAnswered")).toHaveLength(2);
+    expect(output.all()).toEqual([]);
+
+    await camera.request();
+    expect(camera.texts()).toEqual(BLOCKED_PROMPT.android);
+  });
+
+  it("within a second ends the requests that wait", async () => {
+    const [first, second] = [openPermission("camera"), openPermission("camera")];
+    const answers: boolean[] = [];
+    act(() => {
+      for (const { current } of [first, second]) {
+        void current.request().then((answer) => answers.push(answer));
+      }
+    });
+    await phone.refuse(800);
+    await settle();
+    expect(answers).toEqual([false, false]);
+    expect(phone.dialogs).toEqual(["camera"]);
+  });
+
+  it.each([300, 2_000])(
+    "that is the second one, after %i ms, needs no prompt, although the first is from an earlier start",
+    async (ms) => {
+      phone.set("camera", "refused", 1);
+      const camera = openPermission("camera");
+      const answer = await camera.request();
+      await phone.refuse(ms);
+      expect(answer.value).toBe(false);
+      expect(camera.texts()).toEqual([]);
+      expect(camera.current.status).toBe("blocked");
+    },
+  );
+
+  it("is forgotten after a change in Settings, so that a closed dialog is only closed", async () => {
+    const camera = openPermission("camera");
+    await camera.request();
+    await phone.refuse();
+    await phone.leaveAndReturn(() => phone.set("camera", "undetermined"));
+
+    await camera.request();
+    await phone.answer("closed");
+    expect(camera.current.status).toBe("denied");
+    const answer = await camera.request();
+    expect(camera.texts()).toEqual([]);
+    await phone.allow();
+    expect(answer.value).toBe(true);
   });
 
   it("in the pre-prompt does not use up the dialog", async () => {

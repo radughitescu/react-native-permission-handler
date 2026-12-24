@@ -10,6 +10,7 @@ import {
   hasAnswer,
   learnAnswer,
   longestSilentAnswerOf,
+  prepareRelated,
   readStep,
   statusOfStep,
 } from "./statuses";
@@ -19,6 +20,8 @@ export interface DialogResult {
   sawDialog: boolean;
 }
 
+export type OpenRequest = Promise<DialogResult | null>;
+
 function explainMissingDialog({ id, name, manifestNames }: SystemStep): void {
   if (manifestNames.length === 0 || hasAnswer(id)) return;
   giveHint(
@@ -27,7 +30,7 @@ function explainMissingDialog({ id, name, manifestNames }: SystemStep): void {
   );
 }
 
-function request(step: SystemStep, onSilence: () => void): Promise<DialogResult | null> {
+function request(step: SystemStep, onSilence: () => void, onEnd: () => void): OpenRequest {
   const { id, name, dialogProof, mayTakeLong } = step;
   const isAndroid = dialogProof === "time";
   const askedAt = Date.now();
@@ -40,15 +43,20 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
       isOver = true;
       closeDialog();
       watch.stop();
+      onEnd();
       resolve(result);
     };
 
-    const conclude = (status: CheckedStatus, sawDialog: boolean) => {
+    const conclude = async (status: CheckedStatus, sawDialog: boolean, wasRefused?: boolean) => {
+      const publishRelated = await prepareRelated(step);
       if (isOver) return;
-      if (status === "blocked" && !sawDialog) explainMissingDialog(step);
-      if (sawDialog && !hasAccess(status)) rememberRefusal([step]);
-      learnAnswer(step, status, sawDialog);
+      if (!hasAccess(status)) {
+        if (sawDialog) rememberRefusal([step]);
+        else if (status !== "unavailable") explainMissingDialog(step);
+      }
       end({ status, sawDialog });
+      learnAnswer(step, status, sawDialog, wasRefused);
+      publishRelated();
     };
 
     const didDialogAppear = () => {
@@ -79,13 +87,14 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
       end({ status: "denied", sawDialog: false });
     };
 
-    const receive = async ({ status, sawDialog = didDialogAppear() }: SystemAnswer) => {
+    const receive = async (answer: SystemAnswer) => {
+      const { status, sawDialog = didDialogAppear(), wasRefused } = answer;
       if (isOver) return checkSteps([step]);
       watch.stop();
-      if (hasAccess(status)) return conclude(status, sawDialog);
+      if (hasAccess(status)) return conclude(status, sawDialog, wasRefused);
       const appeared = sawDialog || (await seesLateDialog());
       const latest = await readStep(step);
-      conclude(latest && hasAccess(latest) ? latest : status, appeared);
+      return conclude(latest && hasAccess(latest) ? latest : status, appeared, wasRefused);
     };
 
     const fail = async (error: unknown) => {
@@ -94,8 +103,8 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
       const sawDialog = didDialogAppear();
       await checkSteps([step]);
       const status = statusOfStep(id);
-      if (hasAccess(status)) conclude(status, sawDialog);
-      else end(null);
+      if (hasAccess(status)) return conclude(status, sawDialog);
+      end(null);
     };
 
     const watch = watchForeground(LONGEST_SILENCE_MS, handleSilence);
@@ -103,21 +112,30 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
   });
 }
 
-const openRequests = new Map<string, Promise<DialogResult | null>>();
+const openRequests = new Set<OpenRequest>();
+const latestRequests = new Map<string, OpenRequest>();
 
-export function openRequestFor({ id }: SystemStep): Promise<DialogResult | null> | null {
-  return openRequests.get(id) ?? null;
+export function openRequestFor({ asksFor }: SystemStep): OpenRequest | null {
+  return asksFor.map((name) => latestRequests.get(name)).find((each) => each) ?? null;
+}
+
+export function isOpen(openRequest: OpenRequest): boolean {
+  return openRequests.has(openRequest);
 }
 
 export function forgetRequests(): void {
-  openRequests.clear();
+  latestRequests.clear();
 }
 
-export function askSystem(step: SystemStep, onSilence: () => void): Promise<DialogResult | null> {
-  const result = request(step, onSilence);
-  openRequests.set(step.id, result);
-  void result.then(() => {
-    if (openRequests.get(step.id) === result) openRequests.delete(step.id);
-  });
-  return result;
+export function askSystem(step: SystemStep, onSilence: () => void): OpenRequest {
+  const forget = () => {
+    openRequests.delete(openRequest);
+    for (const name of step.asksFor) {
+      if (latestRequests.get(name) === openRequest) latestRequests.delete(name);
+    }
+  };
+  const openRequest = request(step, onSilence, forget);
+  openRequests.add(openRequest);
+  for (const name of step.asksFor) latestRequests.set(name, openRequest);
+  return openRequest;
 }

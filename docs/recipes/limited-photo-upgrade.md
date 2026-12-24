@@ -79,8 +79,8 @@ listener of `expo-media-library` does: it runs when the selection changes, and t
 | iOS 14 and later | The photo picker of iOS, with `expo-media-library` or `react-native-permissions` |
 | Android 14 and later | The system dialog. The user can also allow all photos there. |
 
-Older versions have no limited access, so the button does not appear there. Once the user has chosen
-"Allow limited access" twice, Android 16 opens the picker without the dialog.
+Older versions have no limited access, so the button does not appear there. Once the user has answered
+this dialog, Android 16 opens the picker at once the next time.
 
 **Important:** the picker of iOS only changes the selection. The user can allow all photos in Settings.
 

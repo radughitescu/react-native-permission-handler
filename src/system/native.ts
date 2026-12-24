@@ -1,4 +1,4 @@
-import { PermissionsAndroid } from "react-native";
+import { PermissionsAndroid, type TurboModule, TurboModuleRegistry } from "react-native";
 import { combineStatuses } from "../core/status";
 import type { CheckedStatus } from "../types";
 import type { NativePermissions } from "./load-package";
@@ -13,6 +13,10 @@ export interface NativeFunctions {
 interface AndroidPermissions {
   check(permission: string): Promise<boolean>;
   requestMultiple(permissions: readonly string[]): Promise<Record<string, string>>;
+}
+
+interface AndroidMemory extends TurboModule {
+  shouldShowRequestPermissionRationale(permission: string): Promise<boolean>;
 }
 
 const ANDROID_ANSWERS = new Map<string | undefined, CheckedStatus>([
@@ -33,8 +37,12 @@ export function podfileEntry(nativeName: string): string {
   return PODFILE_ENTRIES.get(name) ?? words.join("");
 }
 
-function namesToCheck({ ask, partialUnless }: NativeRequest): string[] {
-  return partialUnless ? [...ask, partialUnless] : [...ask];
+function namesToCompare({ partialUnless }: NativeRequest): string[] {
+  return partialUnless ? [partialUnless] : [];
+}
+
+function namesToCheck(plan: NativeRequest): string[] {
+  return [...plan.ask, ...namesToCompare(plan)];
 }
 
 function combine(
@@ -88,6 +96,13 @@ export function askNativePermissions(
     return status;
   }
 
+  async function askAndCompare(): Promise<CheckedStatus> {
+    const answers = await rnp.requestMultiple([...plan.ask]);
+    const names = namesToCompare(plan);
+    const others = names.length > 0 ? await rnp.checkMultiple(names) : {};
+    return combine(plan, { ...others, ...answers });
+  }
+
   const isNotifications = plan.needed.includes(NOTIFICATIONS);
   return {
     async check() {
@@ -99,25 +114,38 @@ export function askNativePermissions(
     async request() {
       const status = isNotifications
         ? await readNotifications(() => rnp.requestNotifications(["alert", "badge", "sound"]))
-        : combine(plan, await rnp.requestMultiple([...plan.ask]));
+        : await askAndCompare();
       return explain(await readAccuracy(status));
     },
   };
 }
 
+export async function remembersRefusal(names: readonly string[]): Promise<boolean | undefined> {
+  if (names.length === 0) return undefined;
+  try {
+    const memory = TurboModuleRegistry.get<AndroidMemory>("PermissionsAndroid");
+    if (!memory) return undefined;
+    const answers = names.map((name) => memory.shouldShowRequestPermissionRationale(name));
+    return (await Promise.all(answers)).includes(true);
+  } catch {
+    return undefined;
+  }
+}
+
 export function askAndroid(plan: NativeRequest): NativeFunctions {
   const android: AndroidPermissions = PermissionsAndroid;
+
+  async function checkNames(names: readonly string[]): Promise<Record<string, CheckedStatus>> {
+    const statuses: Record<string, CheckedStatus> = {};
+    for (const name of names) statuses[name] = (await android.check(name)) ? "granted" : "denied";
+    return statuses;
+  }
+
   return {
-    async check() {
-      const statuses: Record<string, CheckedStatus> = {};
-      for (const name of namesToCheck(plan)) {
-        statuses[name] = (await android.check(name)) ? "granted" : "denied";
-      }
-      return combine(plan, statuses);
-    },
+    check: async () => combine(plan, await checkNames(namesToCheck(plan))),
     async request() {
       const answers = await android.requestMultiple(plan.ask);
-      const statuses: Record<string, CheckedStatus> = {};
+      const statuses = await checkNames(namesToCompare(plan));
       for (const name of plan.ask) statuses[name] = ANDROID_ANSWERS.get(answers[name]) ?? "denied";
       return combine(plan, statuses);
     },

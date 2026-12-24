@@ -97,6 +97,14 @@ describe("where a check does not tell whether a dialog is left", () => {
     expect(read(answered("blocked", back), UNCERTAIN)).toEqual(["denied", "doubtful"]);
   });
 
+  it("what the system remembers counts more than the session", () => {
+    const refusedEarlier = afterAnswer(NOTHING_KNOWN, "blocked", true, true);
+    expect(read(refusedEarlier, UNCERTAIN)).toEqual(["blocked", "blocked"]);
+
+    const forgotten = afterAnswer(answered("denied"), "blocked", true, false);
+    expect(read(forgotten, UNCERTAIN)).toEqual(["denied", "doubtful"]);
+  });
+
   it("later checks do not hide a proven block", () => {
     const proven = silent("blocked");
     expect(read(checked("denied", proven), UNCERTAIN)).toEqual(["blocked", "blocked"]);

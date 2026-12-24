@@ -13,6 +13,7 @@ vi.mock("./system/load-package", () => {
 
 import { Text } from "react-native";
 import { checkPermission, requestPermission } from "./flow/actions";
+import { configurePermissions, resetConfig } from "./flow/config";
 import { type PermissionMock, mockPermissions } from "./testing";
 import { PermissionGate } from "./ui/permission-gate";
 
@@ -24,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetHarness();
+  resetConfig();
   const messages = consoleError.mock.calls.map((call) => String(call[0]).split("\n")[0] ?? "");
   expect(messages.filter((message) => !message.includes("is deprecated"))).toEqual([]);
   consoleError.mockRestore();
@@ -141,6 +143,23 @@ describe("mockPermissions", () => {
     expect(openGate("camera").labels()).toEqual(["Ask: denied"]);
     expect(await requestPermission("microphone")).toBe(true);
     expect(permissions.dialogs).toEqual(["microphone"]);
+  });
+
+  it("can start anew while a prompt is open", async () => {
+    const texts = { title: "Scan codes", message: "The camera reads the code." };
+    const explain = vi.fn(() => {
+      if (explain.mock.calls.length > 100) throw new Error("The request never ends");
+      return texts;
+    });
+    configurePermissions({ prePrompt: explain });
+    mockPermissions();
+    const gate = openGate("camera");
+    await gate.tap("Ask: denied");
+    expect(gate.labels()).toContain("Continue");
+
+    await act(async () => void mockPermissions({ camera: "granted" }));
+    expect(gate.labels()).toEqual([]);
+    expect(openGate("camera").labels()).toEqual(["Scanner"]);
   });
 
   it("can stay in the unknown state", async () => {

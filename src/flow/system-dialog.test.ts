@@ -409,13 +409,22 @@ describe("the hint about the manifest of Android", () => {
 
   beforeEach(() => useAndroid());
 
-  it("is given when the first request of the session shows no dialog", async () => {
-    ask(createStep("camera", silent));
+  it.each(["blocked", "denied"] as const)(
+    "is given when the first request of the session shows no dialog: %s",
+    async (status) => {
+      ask(createStep("camera", { ...silent, request: async () => ({ status }) }));
+      await flush();
+      expect(output.warnings()).toHaveLength(1);
+      expect(output.warnings()[0]).toMatch(
+        /"camera".*android\.permission\.CAMERA.*#no-dialog-on-android/s,
+      );
+    },
+  );
+
+  it("is not given for what the phone lacks", async () => {
+    ask(createStep("camera", { ...silent, request: async () => ({ status: "unavailable" }) }));
     await flush();
-    expect(output.warnings()).toHaveLength(1);
-    expect(output.warnings()[0]).toMatch(
-      /"camera".*android\.permission\.CAMERA.*#no-dialog-on-android/s,
-    );
+    expect(output.warnings()).toEqual([]);
   });
 
   it("is not given after a refusal", async () => {

@@ -31,6 +31,7 @@ export const reactNative = {
     absoluteFill: {},
   },
   Text: "Text",
+  TurboModuleRegistry: { get: vi.fn((_name: string): unknown => null) },
   View: "View",
   processColor: (color: unknown) =>
     typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)
@@ -55,6 +56,7 @@ export function resetHarness() {
   reactNative.Platform.OS = "ios";
   reactNative.Platform.Version = "18.0";
   reactNative.useColorScheme.mockReturnValue("light");
+  reactNative.TurboModuleRegistry.get.mockReturnValue(null);
 }
 
 type Check = () => Promise<CheckedStatus>;

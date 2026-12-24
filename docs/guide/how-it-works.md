@@ -56,11 +56,14 @@ When a component unmounts while its prompt is open, the prompt closes and `reque
 | Buttons of the default pre-prompt | "Continue" | "Continue" and "Not Now" |
 | What closes the prompts | Their buttons | Their buttons, and the back button |
 
-**On Android,** the library learns only from a request that no dialog appears any more. It goes by the
-time: an answer within a second did not come from a person. On a slow phone, it can take one more
-`request()` to find out. When a user has refused twice and starts the app again, the first `request()`
-leads to the blocked prompt. With an Expo package, it opens at once. With `react-native-permissions` or
-React Native alone, the pre-prompt appears once more before it.
+**On Android,** the library learns only from a request that no dialog appears any more. Android
+remembers a refusal, and the library compares this before and after the request. Where this does not
+decide, it goes by the time: an answer within a second did not come from a person. On a slow phone, it
+can take one more `request()` to find out.
+
+When a user has refused twice and starts the app again, the first `request()` leads to the blocked
+prompt. With an Expo package, it opens at once. With `react-native-permissions` or React Native alone,
+the pre-prompt appears once more before it.
 
 **Closing the Android dialog** with the back button is not a refusal. The next `request()` opens the
 dialog again, without the pre-prompt.

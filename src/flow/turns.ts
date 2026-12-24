@@ -1,6 +1,7 @@
 export interface Turn {
   ready: Promise<boolean>;
   isMine: () => boolean;
+  isLost: () => boolean;
   knock: () => void;
   release: () => void;
 }
@@ -32,6 +33,7 @@ export function takeTurn(giveWay: () => void): Turn {
   return {
     ready,
     isMine: () => line[0] === place,
+    isLost: () => !line.includes(place),
     knock,
     release() {
       const position = line.indexOf(place);

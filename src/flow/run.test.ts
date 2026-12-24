@@ -53,3 +53,11 @@ it("asks once for each permission, also when their checks know nothing of the an
   expect(await start(steps)).toBe(true);
   expect(requests).toEqual(["own:health", "own:music"]);
 });
+
+it("ends without access when everything is forgotten while it waits in line", async () => {
+  void start([createStep("own:health", { request: () => new Promise(() => {}) })]);
+  const second = start([createStep("camera")]);
+  await vi.advanceTimersByTimeAsync(0);
+  forgetEverything();
+  expect(await second).toBe(false);
+});

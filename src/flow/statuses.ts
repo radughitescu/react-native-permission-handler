@@ -87,9 +87,14 @@ export function longestSilentAnswerOf(id: string): number {
   return longestSilentAnswer(entries.get(id)?.knowledge ?? NOTHING_KNOWN);
 }
 
-export function learnAnswer(step: SystemStep, answer: CheckedStatus, sawDialog: boolean): void {
+export function learnAnswer(
+  step: SystemStep,
+  answer: CheckedStatus,
+  sawDialog: boolean,
+  wasRefused?: boolean,
+): void {
   const entry = entryFor(step);
-  const knowledge = afterAnswer(entry.knowledge, answer, sawDialog);
+  const knowledge = afterAnswer(entry.knowledge, answer, sawDialog, wasRefused);
   if (sawDialog) {
     const status = statusOf(knowledge, isCheckCertain(step));
     emit({ type: "dialogAnswered", permissions: [step.name], status });
@@ -119,7 +124,7 @@ export function readStep(step: SystemStep): Promise<PermissionStatus | null> {
   return new Promise((resolve) => read(step, resolve));
 }
 
-function checkStep(step: SystemStep): Promise<void> {
+function prepareCheck(step: SystemStep, receive: (publish: () => void) => void): void {
   const entry = entryFor(step);
   const startedAt = nextMoment();
   const learnStatus = (status: CheckedStatus) => {
@@ -130,10 +135,18 @@ function checkStep(step: SystemStep): Promise<void> {
   const learnFailure = () => {
     if (entry.knowledge.reported === null) learn(entry, afterCheck(entry.knowledge, "denied"));
   };
-  return new Promise((resolve) => {
-    read(step, (status) => {
+  read(step, (status) => {
+    receive(() => {
       if (status === null) learnFailure();
       else if (status !== "unknown") learnStatus(status);
+    });
+  });
+}
+
+function checkStep(step: SystemStep): Promise<void> {
+  return new Promise((resolve) => {
+    prepareCheck(step, (publish) => {
+      publish();
       resolve();
     });
   });
@@ -151,9 +164,15 @@ export async function refreshStatuses(): Promise<void> {
   await checkSteps(knownSteps());
 }
 
-export async function checkRelated({ id, asksFor }: SystemStep): Promise<void> {
+export async function prepareRelated({ id, asksFor }: SystemStep): Promise<() => void> {
   const isRelated = (other: SystemStep) => other.asksFor.some((name) => asksFor.includes(name));
-  await checkSteps(knownSteps().filter((other) => other.id !== id && isRelated(other)));
+  const related = knownSteps().filter((other) => other.id !== id && isRelated(other));
+  const publications = await Promise.all(
+    related.map((step) => new Promise<() => void>((resolve) => prepareCheck(step, resolve))),
+  );
+  return () => {
+    for (const publish of publications) publish();
+  };
 }
 
 export function subscribeToStatuses(listener: () => void): () => void {

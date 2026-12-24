@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 import type { AnyPermission, CheckedStatus } from "../types";
 import type { NativePermissions } from "./load-package";
 
-const { platform, linking, android, installed, native } = vi.hoisted(() => {
+const { platform, linking, android, rationale, modules, installed, native } = vi.hoisted(() => {
   const installed: Record<string, unknown> = {};
   return {
     platform: { OS: "ios", Version: "18.0" as string | number },
     linking: { openSettings: vi.fn(async () => {}) },
     android: { check: vi.fn(), requestMultiple: vi.fn() },
+    rationale: vi.fn(async (_name: string) => false),
+    modules: { isMissing: false },
     installed,
     native: { current: null as unknown },
   };
@@ -19,6 +21,12 @@ vi.mock("react-native", () => ({
   Platform: platform,
   Linking: linking,
   PermissionsAndroid: android,
+  TurboModuleRegistry: {
+    get: (name: string) =>
+      name === "PermissionsAndroid" && !modules.isMissing
+        ? { shouldShowRequestPermissionRationale: rationale }
+        : null,
+  },
 }));
 vi.mock("./load-package", () => ({
   loadPackage: (name: string) => installed[name] ?? null,
@@ -75,6 +83,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   forgetWarnings();
+  rationale.mockReset().mockResolvedValue(false);
+  modules.isMissing = false;
   native.current = null;
   for (const name of Object.keys(installed)) delete installed[name];
 });
@@ -361,6 +371,18 @@ describe("react-native-permissions on Android", () => {
     expect(await checkAll("videos")).toEqual(["denied"]);
   });
 
+  it("does not make that mistake after a request, either", async () => {
+    const statuses = {
+      READ_MEDIA_IMAGES: "granted",
+      READ_MEDIA_VISUAL_USER_SELECTED: "granted",
+    } as const;
+    installNative(statuses, { ...statuses, READ_MEDIA_VIDEO: "blocked" });
+    expect(await requestAll("videos")).toEqual(["blocked"]);
+
+    installNative({}, { READ_MEDIA_VISUAL_USER_SELECTED: "granted" });
+    expect(await requestAll("videos")).toEqual(["limited"]);
+  });
+
   it("reports the worst answer", async () => {
     installNative({}, { BLUETOOTH_SCAN: "denied", BLUETOOTH_CONNECT: "blocked" });
 
@@ -429,6 +451,20 @@ describe("Android without a permission package", () => {
   ])("reads the answer %s as %s", async (result, expected) => {
     android.requestMultiple.mockResolvedValue({ "android.permission.READ_SMS": result });
     expect(await requestAll("android.permission.READ_SMS")).toEqual([expected]);
+  });
+
+  it.each([
+    ["granted", "blocked"],
+    ["denied", "limited"],
+  ])("compares videos with the access to all photos: %s", async (photos, expected) => {
+    android.requestMultiple.mockResolvedValue({
+      "android.permission.READ_MEDIA_VIDEO": "never_ask_again",
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED": "granted",
+    });
+    android.check.mockImplementation(
+      async (name) => name === "android.permission.READ_MEDIA_IMAGES" && photos === "granted",
+    );
+    expect(await requestAll("videos")).toEqual([expected]);
   });
 
   it("asks for notifications from Android 13 on", async () => {
@@ -547,6 +583,100 @@ describe("the proof that a dialog appeared", () => {
     on(os, 36);
     installNative({});
     expect(findSteps(permission).map((step) => step.dialogProof)).toEqual(expected);
+  });
+});
+
+describe("an answer of Android", () => {
+  const refusedOnce = (...names: string[]) =>
+    rationale.mockImplementation(async (name) => names.includes(name));
+  const request = async (permission: AnyPermission) => {
+    const steps = findSteps(permission);
+    return steps[steps.length - 1]?.request();
+  };
+
+  beforeEach(() => on("android", 36));
+
+  it.each([
+    ["denied", false, { wasRefused: false, sawDialog: true }],
+    ["denied", true, { wasRefused: true, sawDialog: true }],
+    ["blocked", true, { wasRefused: true, sawDialog: true }],
+    ["blocked", false, { wasRefused: false }],
+    ["granted", true, { wasRefused: true, sawDialog: true }],
+    ["granted", false, { wasRefused: false }],
+  ] as const)(
+    "that is %s, with a refusal before (%s), proves %j",
+    async (status, isRefused, proof) => {
+      installNative({}, { CAMERA: status });
+      if (isRefused) refusedOnce("android.permission.CAMERA");
+      expect(await request("camera")).toEqual({ status, ...proof });
+
+      installed["expo-camera"] = {
+        Camera: {
+          getCameraPermissionsAsync: answer("denied"),
+          requestCameraPermissionsAsync: answer(status === "granted" ? "granted" : "denied", {
+            canAskAgain: status !== "blocked",
+          }),
+        },
+      };
+      expect(await request("camera")).toEqual({ status, ...proof });
+    },
+  );
+
+  it("is judged by what Android remembered before the request", async () => {
+    const rnp = installNative({});
+    refusedOnce("android.permission.CAMERA");
+    rnp.requestMultiple.mockImplementation(async () => {
+      refusedOnce();
+      return { "android.permission.CAMERA": "blocked" };
+    });
+    expect(await request("camera")).toMatchObject({ wasRefused: true });
+  });
+
+  it("counts a refusal of one permission of a group", async () => {
+    installNative({}, { BLUETOOTH_SCAN: "blocked", BLUETOOTH_CONNECT: "blocked" });
+    refusedOnce("android.permission.BLUETOOTH_CONNECT");
+    expect(await request("bluetooth")).toMatchObject({ wasRefused: true });
+  });
+
+  it("covers notifications from Android 13 on", async () => {
+    installNative({}, { notifications: "blocked" });
+    refusedOnce("android.permission.POST_NOTIFICATIONS");
+    expect(await request("notifications")).toMatchObject({ wasRefused: true });
+
+    on("android", 32);
+    expect(await request("notifications")).toEqual({ status: "blocked" });
+  });
+
+  it.each(["backgroundLocation", "android.permission.ACCESS_BACKGROUND_LOCATION"] as const)(
+    "proves nothing for %s, where Android claims a refusal from the start",
+    async (name) => {
+      installNative({}, { ACCESS_BACKGROUND_LOCATION: "denied" });
+      refusedOnce("android.permission.ACCESS_BACKGROUND_LOCATION");
+      expect(await request(name)).toEqual({ status: "denied" });
+    },
+  );
+
+  it("proves nothing for an Expo module of the app, which may open no dialog", async () => {
+    const expoModule = {
+      getPermissionsAsync: answer("denied"),
+      requestPermissionsAsync: answer("denied", { canAskAgain: true }),
+    };
+    expect(await request({ name: "brightness", expoModule })).toEqual({ status: "denied" });
+  });
+
+  it.each(["is missing", "fails"])("is taken as it is when the module %s", async (problem) => {
+    installNative({}, { CAMERA: "blocked" });
+    modules.isMissing = problem === "is missing";
+    rationale.mockRejectedValue(new Error("There is no activity"));
+    expect(await request("camera")).toEqual({ status: "blocked" });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("is not compared with a memory on iOS", async () => {
+    on("ios", 18);
+    installNative({}, { CAMERA: "denied" });
+    expect(await request("camera")).toEqual({ status: "denied" });
+    expect(rationale).not.toHaveBeenCalled();
   });
 });
 
@@ -685,6 +815,17 @@ describe("openWiderAccess", () => {
     },
   );
 
+  it("knows of a dialog of Android, however fast the answer, when Android remembers a refusal", async () => {
+    on("android", 36);
+    installNative({}, { ACCESS_COARSE_LOCATION: "granted" });
+    rationale.mockResolvedValue(true);
+    expect(await openWiderAccess("location")).toBe(true);
+    expect(await openWiderAccess("photos")).toBe(true);
+    expect(new Set(rationale.mock.calls.flat())).toEqual(
+      new Set(["android.permission.ACCESS_FINE_LOCATION", "android.permission.READ_MEDIA_IMAGES"]),
+    );
+  });
+
   it("asks Android again through Expo when there is no picker function", async () => {
     on("android", 36);
     const requestForegroundPermissionsAsync = answer("granted");
@@ -704,6 +845,16 @@ describe("openWiderAccess", () => {
 
     on("android", 36);
     expect(await openWiderAccess("contacts")).toBe(false);
+  });
+
+  it("does not ask iOS again when there is no picker function", async () => {
+    const requestMediaLibraryPermissionsAsync = answer("granted");
+    installed["expo-image-picker"] = {
+      getMediaLibraryPermissionsAsync: answer("granted"),
+      requestMediaLibraryPermissionsAsync,
+    };
+    expect(await openWiderAccess("photos")).toBe(false);
+    expect(requestMediaLibraryPermissionsAsync).not.toHaveBeenCalled();
   });
 });
 

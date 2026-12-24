@@ -99,14 +99,17 @@ it("lets those who wait knock again, but not the one whose turn it is", () => {
 
 it("ends every wait when the line is forgotten", async () => {
   const { order, join } = line();
-  join("first");
-  join("second");
+  const first = join("first");
+  const second = join("second");
   await settle();
   forgetTurns();
   await settle();
   expect(order).toEqual(["first", "second left"]);
+  expect([first, second].map((turn) => turn.isLost())).toEqual([true, true]);
 
-  join("third").release();
+  const third = join("third");
+  expect(third.isLost()).toBe(false);
+  third.release();
   await settle();
   expect(order).toEqual(["first", "second left", "third"]);
 });

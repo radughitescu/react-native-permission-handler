@@ -35,6 +35,7 @@ vi.mock("../system/load-package", async () => (await import("../../test/phone"))
 import { type Answer, openPermission, openScreen, track } from "../../test/screen";
 import { configurePermissions, resetConfig } from "../flow/config";
 import { forgetEverything } from "../flow/reset";
+import { subscribeToStatuses } from "../flow/statuses";
 import { usePermission } from "./use-permission";
 
 const prePrompt = { title: "Scan codes", message: "The camera reads the code." };
@@ -131,13 +132,13 @@ describe.each(["ios", "android"] as const)("a dialog on %s whose component is go
 });
 
 describe("two names of one permission", () => {
-  it("share the access that comes with a picker", async () => {
+  it.each([1_000, 8_000])("share the access that a picker gives after %i ms", async (ms) => {
     const types: string[] = [];
     configurePermissions({ onEvent: ({ type }) => types.push(type) });
     const photos = openPermission("photos");
     const videos = openPermission("videos", withPrePrompt);
     const answers = [await photos.request(), await videos.request()];
-    await phone.openPickerFor(1_000);
+    await phone.openPickerFor(ms);
     await phone.closePicker();
     expect(answers.map((answer) => answer.value)).toEqual([true, true]);
     expect(videos.current.status).toBe("limited");
@@ -164,6 +165,24 @@ describe("two names of one permission", () => {
 
     expect(answers.map((answer) => answer.value)).toEqual([false, false]);
     expect(phone.dialogs).toEqual(["location"]);
+  });
+});
+
+describe("a list with photos", () => {
+  it("goes on after a long look at the picker, also when a new status asks again", async () => {
+    const types: string[] = [];
+    configurePermissions({ onEvent: ({ type }) => types.push(type) });
+    const both = openPermission(["photos", "camera"], withPrePrompt);
+    const answer = await both.request();
+    await both.tap("Continue");
+    await phone.openPickerFor(8_000);
+    const stop = subscribeToStatuses(() => void both.current.request());
+    await phone.closePicker();
+    stop();
+    expect(types.filter((type) => type === "prePromptShown")).toHaveLength(1);
+    expect(phone.openDialog).toBe("camera");
+    await phone.allow();
+    expect(answer.value).toBe(true);
   });
 });
 
@@ -855,13 +874,67 @@ describe("requestMore()", () => {
     expect(phone.settingsVisits).toBe(0);
   });
 
-  it("asks for each permission of a list that can give more", async () => {
-    phone.set("photos", "limited");
-    phone.set("contacts", "limited");
-    const both = openPermission(["photos", "contacts"]);
+  it.each([
+    ["expo", "location"],
+    ["expo", "contacts"],
+    ["react-native-permissions", "location"],
+    ["react-native-permissions", "contacts"],
+  ] as const)(
+    "opens only Settings on iOS for a list: photos and, with %s, %s",
+    async (source, other) => {
+      phone = new Phone("ios", source);
+      phone.set("photos", "limited");
+      phone.set(other, "limited");
+      const both = openPermission(["photos", other]);
+      await settle();
+      await act(async () => both.current.requestMore());
+      expect(phone.pickers).toEqual([]);
+      expect(phone.settingsVisits).toBe(1);
+    },
+  );
+
+  it("does not open Settings after a fast answer to the dialog of Android", async () => {
+    phone = new Phone("android", "react-native-permissions");
+    phone.set("photos", "limited", 1);
+    const photos = openPermission("photos");
     await settle();
-    await act(async () => both.current.requestMore());
-    expect(phone.pickers).toEqual(["photos", "contacts"]);
+    act(() => void photos.current.requestMore());
+    await phone.answer("limited", 300);
+    expect(phone.dialogs).toEqual(["photos"]);
+    expect(phone.settingsVisits).toBe(0);
+  });
+
+  it("opens one dialog of Android after the other for a list", async () => {
+    phone = new Phone("android", "react-native-permissions");
+    phone.set("photos", "limited");
+    phone.set("location", "limited");
+    const both = openPermission(["photos", "location"]);
+    await settle();
+    act(() => void both.current.requestMore());
+    await phone.answer("limited");
+    expect(phone.openDialog).toBe("location");
+    await phone.allow();
+    expect(phone.dialogs).toEqual(["photos", "location"]);
+    expect(both.current.statuses).toEqual({ photos: "limited", location: "granted" });
+    expect(phone.settingsVisits).toBe(0);
+  });
+
+  it.each([
+    ["the next dialog", ["photos", "location"], 0],
+    ["Settings", ["location", "photos"], 2],
+  ] as const)("does not go on to %s for a component that is gone", async (_, names, refusals) => {
+    phone = new Phone("android", "react-native-permissions");
+    phone.set("photos", "limited");
+    phone.set("location", "limited", refusals);
+    const both = openPermission(names);
+    await settle();
+    act(() => void both.current.requestMore());
+    await settle();
+    expect(phone.openDialog).toBe("photos");
+    await both.unmount();
+    await phone.answer("limited");
+    expect(phone.dialogs).toEqual(["photos"]);
+    expect(phone.settingsVisits).toBe(0);
   });
 
   it.each(["photos", "location"] as const)(
@@ -1082,6 +1155,34 @@ describe("a permission of the app's own", () => {
     expect(types.filter((type) => type !== "statusChanged")).toEqual(["dialogAnswered"]);
   });
 
+  it("ends for a component that goes away while it waits for the answer to another one", async () => {
+    const health = createHealth();
+    health.request.mockImplementation(() => new Promise(() => {}));
+    const [first, second] = [openPermission(health), openPermission(health)];
+    const answers = [await first.request(), await second.request()];
+    await pass(6_000);
+    await second.unmount();
+    expect(answers.map((answer) => answer.value)).toEqual(["none", false]);
+  });
+
+  it("keeps the prompt of the one that waited, when access comes in another way", async () => {
+    const types: string[] = [];
+    configurePermissions({ onEvent: ({ type }) => types.push(type) });
+    const health = createHealth();
+    health.request.mockImplementation(() => new Promise(() => {}));
+    const first = openPermission(health);
+    const second = openPermission([health, "camera"], withPrePrompt);
+    await first.request();
+    await second.request();
+    await pass(6_000);
+    health.check.mockResolvedValue("granted");
+    await phone.leaveAndReturn();
+    await second.request();
+    await second.tap("Continue");
+    expect(phone.openDialog).toBe("camera");
+    expect(types.filter((type) => type === "prePromptShown")).toHaveLength(1);
+  });
+
   it("can be requested again by the one that waited, when there is no answer", async () => {
     const health = createHealth();
     health.request.mockImplementationOnce(() => new Promise(() => {}));
@@ -1094,6 +1195,35 @@ describe("a permission of the app's own", () => {
     answers.push(await second.request());
     expect(health.request).toHaveBeenCalledTimes(2);
     expect(answers.map((answer) => answer.value)).toEqual([true, true]);
+  });
+
+  it("can be requested by the one that waited, also when the other one asked again meanwhile", async () => {
+    const health = createHealth();
+    for (const _ of ["first", "second"]) {
+      health.request.mockImplementationOnce(() => new Promise(() => {}));
+    }
+    const [first, second] = [openPermission(health), openPermission(health)];
+    await first.request();
+    const answers = [await second.request()];
+    await pass(5_000);
+    await first.request();
+    await pass(5_000);
+    expect(health.request).toHaveBeenCalledTimes(2);
+
+    answers.push(await second.request());
+    expect(health.request).toHaveBeenCalledTimes(3);
+    expect(answers.map((answer) => answer.value)).toEqual([true, true]);
+  });
+
+  it("can be requested again when everything was forgotten while it had no answer", async () => {
+    const health = createHealth();
+    health.request.mockImplementationOnce(() => new Promise(() => {}));
+    const permission = openPermission(health);
+    await permission.request();
+    await pass(5_000);
+    await act(async () => forgetEverything());
+    const answer = await permission.request();
+    expect(answer.value).toBe(true);
   });
 
   async function askTwice() {
