@@ -5,8 +5,30 @@ components, the prompts, and `request()` work as on a device.
 
 ## Example
 
-The examples use Jest and
-[React Native Testing Library](https://oss.callstack.com/react-native-testing-library/).
+This is the screen to test:
+
+```tsx
+import { Text } from "react-native";
+import { PermissionGate } from "react-native-permission-handler";
+
+export function ScannerScreen() {
+  return (
+    <PermissionGate
+      permission="camera"
+      prePrompt={{
+        title: "Scan codes",
+        message: "The camera reads the code.",
+      }}
+      fallback={<Text>Enter the code by hand</Text>}
+    >
+      <Text>Point at a code</Text>
+    </PermissionGate>
+  );
+}
+```
+
+And these are its tests, with Jest and
+[React Native Testing Library](https://oss.callstack.com/react-native-testing-library/):
 
 ```tsx
 import { render, screen, userEvent } from "@testing-library/react-native";
@@ -29,10 +51,12 @@ test("offers another way when the user refuses", async () => {
 
   await userEvent.press(await screen.findByText("Continue"));
 
-  expect(await screen.findByText("Enter the code by hand")).toBeOnTheScreen();
+  expect(permissions.dialogs).toEqual(["camera"]);
+  const fallback = await screen.findByText("Enter the code by hand");
+  expect(fallback).toBeOnTheScreen();
 });
 
-test("leads through Settings when the dialog does not appear any more", async () => {
+test("leads through Settings after earlier refusals", async () => {
   const permissions = mockPermissions({ camera: "blocked" });
   await render(<ScannerScreen />);
 

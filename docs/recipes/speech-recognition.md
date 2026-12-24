@@ -23,12 +23,14 @@ export function DictationButton() {
   const speech = usePermission("speechRecognition", {
     prePrompt: {
       title: "Dictate your notes",
-      message: "The microphone records your voice, and speech recognition turns it into text.",
+      message: "Your voice is recorded and turned into text.",
     },
   });
 
   const dictate = async () => {
-    if (await speech.request()) ExpoSpeechRecognitionModule.start({ lang: "en-US" });
+    if (await speech.request()) {
+      ExpoSpeechRecognitionModule.start({ lang: "en-US" });
+    }
   };
 
   return (

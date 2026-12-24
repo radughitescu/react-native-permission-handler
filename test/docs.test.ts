@@ -13,7 +13,9 @@ const APP = `
 import type { ReactElement, ReactNode } from "react";
 
 type Component<Props = object> = (props: Props) => ReactElement;
-type Matchers = { toBe: (value: unknown) => void; toBeOnTheScreen: () => void };
+type Matchers = Record<"toBe" | "toEqual", (value: unknown) => void> & {
+  toBeOnTheScreen: () => void;
+};
 
 declare global {
   const Altitude: Component;

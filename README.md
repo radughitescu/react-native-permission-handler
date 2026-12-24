@@ -65,7 +65,11 @@ Set the sentence that iOS shows in its dialog, and build the app again:
 ```json
 {
   "expo": {
-    "plugins": [["expo-camera", { "cameraPermission": "The camera reads the code on your ticket." }]]
+    "plugins": [
+      ["expo-camera", {
+        "cameraPermission": "The camera reads the code on your ticket."
+      }]
+    ]
   }
 }
 ```
@@ -104,7 +108,9 @@ export function ScannerScreen() {
   return (
     <PermissionGate
       permission="camera"
-      fallback={({ request }) => <Button title="Use the camera" onPress={request} />}
+      fallback={({ request }) => (
+        <Button title="Use the camera" onPress={request} />
+      )}
     >
       <Scanner />
     </PermissionGate>

@@ -17,7 +17,10 @@ access in the background is a card on that screen, which the user can ignore.
 
 ```tsx
 import { Button, Text, View } from "react-native";
-import { PermissionGate, usePermission } from "react-native-permission-handler";
+import {
+  PermissionGate,
+  usePermission,
+} from "react-native-permission-handler";
 
 export function RunScreen() {
   return (
@@ -27,7 +30,9 @@ export function RunScreen() {
         title: "Your route",
         message: "Your location draws the route of your run.",
       }}
-      fallback={({ request }) => <Button title="Show my route" onPress={request} />}
+      fallback={({ request }) => (
+        <Button title="Show my route" onPress={request} />
+      )}
     >
       <RouteMap />
       <BackgroundCard />
@@ -36,17 +41,23 @@ export function RunScreen() {
 }
 
 function BackgroundCard() {
-  const { isGranted, prompt, request } = usePermission("backgroundLocation");
+  const background = usePermission("backgroundLocation");
 
-  if (isGranted) return <Text>Your run is recorded with the screen off.</Text>;
+  if (background.isGranted) {
+    return <Text>Your run is recorded with the screen off.</Text>;
+  }
 
   return (
     <View>
       <Text>
-        This app collects location data to record your run even when the app is closed or not in use.
+        This app collects location data to record your run even when the
+        app is closed or not in use.
       </Text>
-      <Button title="Record with the screen off" onPress={request} />
-      {prompt}
+      <Button
+        title="Record with the screen off"
+        onPress={background.request}
+      />
+      {background.prompt}
     </View>
   );
 }

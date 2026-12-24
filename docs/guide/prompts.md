@@ -82,14 +82,26 @@ configurePermissions({ accentColor: "#7a3cff" });
 
 ```tsx
 import { Modal } from "react-native";
-import { type PromptProps, configurePermissions } from "react-native-permission-handler";
+import {
+  type PromptProps,
+  configurePermissions,
+} from "react-native-permission-handler";
 
-function PermissionModal({ title, message, confirmLabel, dismissLabel, confirm, dismiss }: PromptProps) {
+function PermissionModal({
+  title,
+  message,
+  confirmLabel,
+  dismissLabel,
+  confirm,
+  dismiss,
+}: PromptProps) {
   return (
     <Modal transparent onRequestClose={dismiss}>
       <Card title={title} text={message}>
         <PrimaryButton title={confirmLabel} onPress={confirm} />
-        {dismissLabel && <SecondaryButton title={dismissLabel} onPress={dismiss} />}
+        {dismissLabel && (
+          <SecondaryButton title={dismissLabel} onPress={dismiss} />
+        )}
       </Card>
     </Modal>
   );
@@ -115,7 +127,9 @@ have to be a modal. The prompt appears where you render `prompt`:
 import { Button, Text, View } from "react-native";
 import { usePermission } from "react-native-permission-handler";
 
-export function MicrophoneBanner({ startRecording }: { startRecording: () => void }) {
+export function MicrophoneBanner({
+  startRecording,
+}: { startRecording: () => void }) {
   const microphone = usePermission("microphone", {
     blockedPrompt: {
       render: ({ message, confirm, dismiss }) => (
@@ -150,7 +164,10 @@ iOS shows one modal at a time. When your screen has a modal open, render `prompt
 import { Button, Modal } from "react-native";
 import { usePermission } from "react-native-permission-handler";
 
-export function PhotoSheet({ isOpen, addPhotos }: { isOpen: boolean; addPhotos: () => void }) {
+export function PhotoSheet({
+  isOpen,
+  addPhotos,
+}: { isOpen: boolean; addPhotos: () => void }) {
   const photos = usePermission("photos");
 
   return (
@@ -180,18 +197,25 @@ import { Button, Text, View } from "react-native";
 import { usePermission } from "react-native-permission-handler";
 
 export function ReminderSwitch() {
-  const notifications = usePermission("notifications", { blockedPrompt: false });
+  const notifications = usePermission("notifications", {
+    blockedPrompt: false,
+  });
 
   if (notifications.isGranted) return <Text>Reminders are on.</Text>;
   if (notifications.status === "blocked") {
     return (
       <View>
         <Text>Notifications are off for this app.</Text>
-        <Button title="Open Settings" onPress={notifications.openSettings} />
+        <Button
+          title="Open Settings"
+          onPress={notifications.openSettings}
+        />
       </View>
     );
   }
-  return <Button title="Turn on reminders" onPress={notifications.request} />;
+  return (
+    <Button title="Turn on reminders" onPress={notifications.request} />
+  );
 }
 ```
 

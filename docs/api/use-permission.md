@@ -106,7 +106,7 @@ export function CallButton({ startCall }: { startCall: () => void }) {
   const call = usePermission(["camera", "microphone"], {
     prePrompt: {
       title: "Video call",
-      message: "The camera and the microphone let the others see and hear you.",
+      message: "With camera and microphone, the others see and hear you.",
     },
   });
 
@@ -118,7 +118,9 @@ export function CallButton({ startCall }: { startCall: () => void }) {
           if (await call.request()) startCall();
         }}
       />
-      {call.statuses.camera === "blocked" && <Text>Your camera is off.</Text>}
+      {call.statuses.camera === "blocked" && (
+        <Text>Your camera is off.</Text>
+      )}
       {call.prompt}
     </View>
   );

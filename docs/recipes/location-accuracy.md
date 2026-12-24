@@ -34,8 +34,13 @@ export function DeliveryMap() {
     return (
       <View>
         <AreaMap />
-        <Text>The distance is approximate, because precise location is off.</Text>
-        <Button title="Use the precise location" onPress={location.requestMore} />
+        <Text>
+          The distance is approximate, because precise location is off.
+        </Text>
+        <Button
+          title="Use the precise location"
+          onPress={location.requestMore}
+        />
       </View>
     );
   }
@@ -43,7 +48,10 @@ export function DeliveryMap() {
   return (
     <View>
       <Text>Your order is on its way.</Text>
-      <Button title="Show the courier on a map" onPress={location.request} />
+      <Button
+        title="Show the courier on a map"
+        onPress={location.request}
+      />
       {location.prompt}
     </View>
   );

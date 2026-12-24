@@ -8,11 +8,19 @@ Both explain why the camera is needed, ask for it, and lead the user through Set
 ```tsx
 import { useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Button, Linking, Modal, Platform, Text, View } from "react-native";
+import {
+  AppState,
+  Button,
+  Linking,
+  Modal,
+  Platform,
+  Text,
+  View,
+} from "react-native";
 
 export function QRScannerScreen() {
   const [permission, request, check] = useCameraPermissions();
-  const [prompt, setPrompt] = useState<"none" | "explain" | "settings">("none");
+  const [open, setOpen] = useState<"reason" | "settings" | null>(null);
   const isInSettings = useRef(false);
 
   useEffect(() => {
@@ -26,15 +34,16 @@ export function QRScannerScreen() {
 
   if (permission?.granted) return <QRScanner />;
 
-  const close = () => setPrompt("none");
+  const isBlocked = permission?.canAskAgain === false;
+  const close = () => setOpen(null);
 
   return (
     <View>
       <Button
         title="Scan a QR code"
-        onPress={() => setPrompt(permission?.canAskAgain === false ? "settings" : "explain")}
+        onPress={() => setOpen(isBlocked ? "settings" : "reason")}
       />
-      <Modal visible={prompt === "explain"} transparent>
+      <Modal visible={open === "reason"} transparent>
         <Text>Scan QR codes</Text>
         <Text>The app uses the camera to read QR codes.</Text>
         <Button
@@ -44,9 +53,15 @@ export function QRScannerScreen() {
             void request();
           }}
         />
-        {Platform.OS === "android" && <Button title="Not Now" onPress={close} />}
+        {Platform.OS === "android" && (
+          <Button title="Not Now" onPress={close} />
+        )}
       </Modal>
-      <Modal visible={prompt === "settings"} transparent onRequestClose={close}>
+      <Modal
+        visible={open === "settings"}
+        transparent
+        onRequestClose={close}
+      >
         <Text>Camera is off</Text>
         <Text>You can turn on camera access in Settings.</Text>
         <Button

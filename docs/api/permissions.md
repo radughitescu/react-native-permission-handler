@@ -95,9 +95,15 @@ For a module that has `getPermissionsAsync` and `requestPermissionsAsync`, like 
 
 ```tsx
 import { Barometer } from "expo-sensors";
-import { type ExpoPermission, PermissionGate } from "react-native-permission-handler";
+import {
+  type ExpoPermission,
+  PermissionGate,
+} from "react-native-permission-handler";
 
-const barometer: ExpoPermission<"barometer"> = { name: "barometer", expoModule: Barometer };
+const barometer: ExpoPermission<"barometer"> = {
+  name: "barometer",
+  expoModule: Barometer,
+};
 
 export function AltitudeScreen() {
   return (
@@ -118,12 +124,17 @@ export function AltitudeScreen() {
 For everything else, such as health data or a native module of your own:
 
 ```tsx
-import { type CustomPermission, PermissionGate } from "react-native-permission-handler";
+import {
+  type CustomPermission,
+  PermissionGate,
+} from "react-native-permission-handler";
 
 const health: CustomPermission<"health"> = {
   name: "health",
-  check: async () => ((await HealthModule.isAuthorized()) ? "granted" : "denied"),
-  request: async () => ((await HealthModule.authorize()) ? "granted" : "blocked"),
+  check: async () =>
+    (await HealthModule.isAuthorized()) ? "granted" : "denied",
+  request: async () =>
+    (await HealthModule.authorize()) ? "granted" : "blocked",
 };
 
 export function HeartRateScreen() {

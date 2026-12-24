@@ -37,7 +37,9 @@ export function PairingScreen() {
 
   return (
     <View>
-      <Text>Switch your headphones on, and hold them close to the phone.</Text>
+      <Text>
+        Switch your headphones on, and hold them close to the phone.
+      </Text>
       <Button
         title="Find my headphones"
         onPress={async () => setIsScanning(await bluetooth.request())}
@@ -54,9 +56,12 @@ export function PairingScreen() {
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
   android:usesPermissionFlags="neverForLocation" />
 <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.BLUETOOTH"
+  android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+  android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+  android:maxSdkVersion="30" />
 ```
 
 `neverForLocation` says that your app does not learn the location of the user from the scan. Leave it

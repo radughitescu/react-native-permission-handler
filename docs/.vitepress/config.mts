@@ -9,6 +9,7 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   sitemap: { hostname: "https://radughitescu.github.io/react-native-permission-handler/" },
+  head: [["style", {}, ".vp-doc [class*='language-'] { --vp-code-font-size: 13px }"]],
   buildEnd: writeExtraFiles,
   rewrites: {
     "api/README.md": "api/index.md",

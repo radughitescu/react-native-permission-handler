@@ -60,7 +60,9 @@ export function PhotosScreen() {
       {({ status, requestMore }) => (
         <>
           <PhotoGrid />
-          {status === "limited" && <Button title="Select more photos" onPress={requestMore} />}
+          {status === "limited" && (
+            <Button title="Select more photos" onPress={requestMore} />
+          )}
         </>
       )}
     </PermissionGate>

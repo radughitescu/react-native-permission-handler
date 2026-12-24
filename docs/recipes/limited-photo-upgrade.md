@@ -37,7 +37,9 @@ export function AlbumScreen() {
       {({ status, requestMore }) => (
         <>
           <PhotoGrid key={version} />
-          {status === "limited" && <Button title="Select more photos" onPress={requestMore} />}
+          {status === "limited" && (
+            <Button title="Select more photos" onPress={requestMore} />
+          )}
         </>
       )}
     </PermissionGate>
@@ -56,7 +58,7 @@ listener of `expo-media-library` does: it runs when the selection changes, and t
     [
       "expo-media-library",
       {
-        "photosPermission": "Your photos appear in the album that you create.",
+        "photosPermission": "Your photos appear in the album you create.",
         "granularPermissions": ["photo", "video"],
         "preventAutomaticLimitedAccessAlert": true
       }

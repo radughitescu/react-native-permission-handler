@@ -14,7 +14,10 @@ permission.
 Before:
 
 ```tsx
-const camera = usePermissionHandler({ permission: "camera", autoCheck: false });
+const camera = usePermissionHandler({
+  permission: "camera",
+  autoCheck: false,
+});
 
 <Button title="Scan ticket" onPress={camera.check} />
 <DefaultPrePrompt

@@ -20,7 +20,9 @@ Ask after the order. The explanation says what the user gets:
 import { Button, Text, View } from "react-native";
 import { usePermission } from "react-native-permission-handler";
 
-export function OrderPlaced({ registerDevice }: { registerDevice: () => Promise<void> }) {
+export function OrderPlaced({
+  registerDevice,
+}: { registerDevice: () => Promise<void> }) {
   const notifications = usePermission("notifications", {
     prePrompt: {
       title: "Know when your order arrives",
@@ -52,14 +54,15 @@ import { Switch, Text, View } from "react-native";
 import { usePermission } from "react-native-permission-handler";
 
 export function NotificationSwitch() {
-  const { isGranted, openSettings, prompt, request } = usePermission("notifications");
+  const { isGranted, openSettings, prompt, request } =
+    usePermission("notifications");
 
   return (
     <View>
       <Text>Delivery updates</Text>
       <Switch
         value={isGranted}
-        onValueChange={(isOn) => void (isOn ? request() : openSettings())}
+        onValueChange={(on) => void (on ? request() : openSettings())}
       />
       {prompt}
     </View>

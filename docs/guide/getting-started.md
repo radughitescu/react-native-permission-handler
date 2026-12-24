@@ -24,7 +24,11 @@ iOS shows a sentence of yours in its dialog. Set it in `app.json`, and build the
 ```json
 {
   "expo": {
-    "plugins": [["expo-camera", { "cameraPermission": "The camera reads the code on your ticket." }]]
+    "plugins": [
+      ["expo-camera", {
+        "cameraPermission": "The camera reads the code on your ticket."
+      }]
+    ]
   }
 }
 ```

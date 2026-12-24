@@ -20,35 +20,36 @@ import { usePermission } from "react-native-permission-handler";
 
 export function CallSetup() {
   const [isInCall, setIsInCall] = useState(false);
-  const { prompt, request, statuses } = usePermission(["camera", "microphone"], {
+  const permission = usePermission(["camera", "microphone"], {
     prePrompt: {
       title: "Join with video",
-      message: "The camera and the microphone let the others see and hear you.",
+      message: "With camera and microphone, the others see and hear you.",
     },
   });
+  const { camera, microphone } = permission.statuses;
 
   if (isInCall) {
     return (
       <Call
-        sendsVideo={statuses.camera === "granted"}
-        sendsSound={statuses.microphone === "granted"}
+        sendsVideo={camera === "granted"}
+        sendsSound={microphone === "granted"}
       />
     );
   }
 
   return (
     <View>
-      <Text>{statuses.camera === "granted" ? "✓" : "○"} Camera</Text>
-      <Text>{statuses.microphone === "granted" ? "✓" : "○"} Microphone</Text>
+      <Text>{camera === "granted" ? "✓" : "○"} Camera</Text>
+      <Text>{microphone === "granted" ? "✓" : "○"} Microphone</Text>
       <Button
         title="Join with video"
         onPress={async () => {
-          await request();
+          await permission.request();
           setIsInCall(true);
         }}
       />
       <Button title="Just listen" onPress={() => setIsInCall(true)} />
-      {prompt}
+      {permission.prompt}
     </View>
   );
 }
