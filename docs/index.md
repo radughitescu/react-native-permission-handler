@@ -4,6 +4,9 @@ hero:
   name: react-native-permission-handler
   text: Ask for permissions the right way
   tagline: For React Native and Expo. Call request() and get true or false. The explanation, the system dialog, and the way through Settings are included.
+  image:
+    src: /prompt.png
+    alt: A card over an app with the title "Scan your ticket", one sentence, and the button "Continue"
   actions:
     - theme: brand
       text: Get Started

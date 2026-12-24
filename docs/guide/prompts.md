@@ -7,6 +7,10 @@ The library has two prompts:
 - The **blocked prompt** offers Settings when the system dialog does not appear any more. It has texts
   for each permission.
 
+| Pre-prompt on iOS | Blocked prompt |
+| :---: | :---: |
+| ![A card with the title "Scan your ticket", one sentence, and the button "Continue"](../images/explanation.png) | ![A card with the title "Camera access is off", and the buttons "Open Settings" and "Not Now"](../images/way-to-settings.png) |
+
 ## Texts
 
 ```tsx

@@ -202,6 +202,19 @@ describe("the links", () => {
   });
 });
 
+describe("the pictures of the README", () => {
+  const folder =
+    "https://raw.githubusercontent.com/radughitescu/react-native-permission-handler/main/";
+  const urls = [...read("README.md").matchAll(/!\[[^\]]+\]\((\S+\.png)\)/g)].map(
+    ([, url = ""]) => url,
+  );
+
+  it("are in the repository", () => {
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) expect(existsSync(url.replace(folder, "")), url).toBe(true);
+  });
+});
+
 describe("a page that has moved", () => {
   const exists = (link: string) => existsSync(`docs/${link.replace(/\/$/, "/README")}.md`);
 

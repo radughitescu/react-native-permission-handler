@@ -7,6 +7,10 @@ Ask for permissions in React Native and Expo with one call. `request()` explains
 system dialog, leads through Settings when no dialog can appear any more, and resolves with `true` or
 `false`.
 
+| Your reason | The system dialog | The way to Settings |
+| :---: | :---: | :---: |
+| ![A card with the title "Scan your ticket", one sentence, and the button "Continue"](https://raw.githubusercontent.com/radughitescu/react-native-permission-handler/main/docs/images/explanation.png) | ![The dialog of iOS, in which "Tickets" asks for access to the camera](https://raw.githubusercontent.com/radughitescu/react-native-permission-handler/main/docs/images/system-dialog.png) | ![A card with the title "Camera access is off", and the buttons "Open Settings" and "Not Now"](https://raw.githubusercontent.com/radughitescu/react-native-permission-handler/main/docs/images/way-to-settings.png) |
+
 ```tsx
 import { Button, View } from "react-native";
 import { usePermission } from "react-native-permission-handler";

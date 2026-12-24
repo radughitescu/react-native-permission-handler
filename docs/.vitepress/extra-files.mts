@@ -33,10 +33,12 @@ export function writeExtraFiles({ outDir, srcDir, site }: SiteConfig<DefaultThem
   const readPage = (link: string) => {
     const source = readFileSync(join(srcDir, `${link.replace(/\/$/, "/README")}.md`), "utf8");
     const folder = posix.dirname(`${link}x`);
-    const text = source.replace(
-      /\]\((\.{1,2}\/[^)#\s]*?)(?:\.md)?(?=[)#])/g,
-      (_, target) => `](${urlOf(posix.join(folder, target))}`,
-    );
+    const text = source
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(
+        /\]\((\.{1,2}\/[^)#\s]*?)(?:\.md)?(?=[)#])/g,
+        (_, target) => `](${urlOf(posix.join(folder, target))}`,
+      );
     return { title: /^# (.+)$/m.exec(text)?.[1] ?? link, url: urlOf(link), text };
   };
 

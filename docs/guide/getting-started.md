@@ -3,6 +3,10 @@
 You call `request()` and get `true` or `false`. The library does what lies between: it explains the
 reason, opens the system dialog, and leads through Settings when the dialog does not appear any more.
 
+| Your reason | The system dialog | The way to Settings |
+| :---: | :---: | :---: |
+| ![A card with the title "Scan your ticket", one sentence, and the button "Continue"](../images/explanation.png) | ![The dialog of iOS, in which "Tickets" asks for access to the camera](../images/system-dialog.png) | ![A card with the title "Camera access is off", and the buttons "Open Settings" and "Not Now"](../images/way-to-settings.png) |
+
 ## Install
 
 ### Expo
