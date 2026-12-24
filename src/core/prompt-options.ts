@@ -44,6 +44,6 @@ export function resolvePrompt(
     return os === "ios" ? { ...prompt, dismissLabel: undefined } : prompt;
   }
   const hasSettings = os === "ios" || os === "android";
-  const isUnwanted = app === false || !hasSettings || steps.every((step) => step === "tracking");
-  return isUnwanted && !own ? null : prompt;
+  const isUnwanted = app === false || steps.every((step) => step === "tracking");
+  return hasSettings && (own || !isUnwanted) ? prompt : null;
 }

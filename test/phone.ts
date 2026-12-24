@@ -32,6 +32,7 @@ const NATIVE_NAMES: Record<Os, Record<string, readonly string[]>> = {
     backgroundLocation: ["android.permission.ACCESS_BACKGROUND_LOCATION"],
     photos: [
       "android.permission.READ_MEDIA_IMAGES",
+      "android.permission.READ_MEDIA_VIDEO",
       "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
     ],
     contacts: ["android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS"],
@@ -61,10 +62,13 @@ export class Phone {
   readonly pickers: string[] = [];
   settingsVisits = 0;
   openingMs = 0;
+  refusingMs = SYSTEM_MS;
+  checkingMs = 0;
   isSilent = false;
   #access = new Map<string, Access>();
   #refusals = new Map<string, number>();
   #isFlagged = new Set<string>();
+  #askedNatively = new Set<string>();
   #dialog: { name: string; close: (choice: Choice) => void } | null = null;
   #picker: (() => void) | null = null;
   #lost: Array<() => void> = [];
@@ -131,7 +135,8 @@ export class Phone {
     await pass(after);
     await act(async () => {
       change();
-      setAppState("active");
+      const isCovered = this.os === "ios" && this.#dialog !== null;
+      setAppState(isCovered ? "inactive" : "active");
       await vi.advanceTimersByTimeAsync(SYSTEM_MS * 5);
     });
   }
@@ -212,7 +217,7 @@ export class Phone {
     if (isAsked) {
       await this.#openDialog(name);
     } else if (this.os === "android") {
-      await wait(SYSTEM_MS);
+      await wait(this.refusingMs);
     } else if (name === "backgroundLocation" && this.#read(name) === "undetermined") {
       await wait(this.source === "expo" ? 1_500 : NATIVE_PATIENCE_MS);
       this.#access.set(name, "refused");
@@ -222,6 +227,10 @@ export class Phone {
     }
     if (this.os === "android") setAppState("active");
     else if (isAsked) queueMicrotask(() => setAppState("active"));
+  }
+
+  async #takeTimeToCheck() {
+    if (this.checkingMs > 0) await wait(this.checkingMs);
   }
 
   #hasRationale(name: string): boolean {
@@ -238,13 +247,19 @@ export class Phone {
     return isAnswer && !this.#hasRationale(name) ? "blocked" : "denied";
   }
 
+  #isLeftOut(nativeName: string): boolean {
+    const isMedia = /READ_MEDIA_(IMAGES|VIDEO)/.test(nativeName);
+    return isMedia && this.#askedNatively.size > 0 && !this.#askedNatively.has(nativeName);
+  }
+
   #nativeStatuses(nativeNames: readonly string[], isAnswer: boolean) {
     return Object.fromEntries(
       nativeNames.map((nativeName): [string, CheckedStatus] => {
         const name = this.#nameOf(nativeName);
         const status = this.#nativeStatus(name, isAnswer);
+        if (this.#isLeftOut(nativeName)) return [nativeName, "denied"];
         if (this.os === "ios" || status !== "limited") return [nativeName, status];
-        const isPartial = nativeName !== NATIVE_NAMES.android[name]?.[0];
+        const isPartial = /COARSE_LOCATION|USER_SELECTED/.test(nativeName);
         return [nativeName, isPartial ? "granted" : "denied"];
       }),
     );
@@ -259,14 +274,21 @@ export class Phone {
 
   #nativePackage(): NativePermissions {
     return {
-      checkMultiple: async (names) => this.#nativeStatuses(names, false),
+      checkMultiple: async (names) => {
+        await this.#takeTimeToCheck();
+        return this.#nativeStatuses(names, false);
+      },
       requestMultiple: async (names) => {
+        for (const nativeName of names) this.#askedNatively.add(nativeName);
         for (const name of new Set(names.map((nativeName) => this.#nameOf(nativeName)))) {
           await this.#ask(name);
         }
         return this.#nativeStatuses(names, true);
       },
-      checkNotifications: async () => ({ status: this.#nativeStatus("notifications", false) }),
+      checkNotifications: async () => {
+        await this.#takeTimeToCheck();
+        return { status: this.#nativeStatus("notifications", false) };
+      },
       requestNotifications: async () => {
         await this.#ask("notifications");
         return { status: this.#nativeStatus("notifications", true) };
@@ -284,7 +306,10 @@ export class Phone {
 
   #expoResponse(name: string) {
     const access = this.#read(name);
-    const canAskAgain = this.os === "ios" ? access !== "refused" : !this.#isFlagged.has(name);
+    const canAskAgain =
+      this.os === "ios"
+        ? access !== "refused"
+        : !this.#isFlagged.has(name) || this.#hasRationale(name);
     if (!this.#hasAccess(name)) {
       return { status: access === "refused" ? "denied" : "undetermined", canAskAgain };
     }
@@ -299,7 +324,10 @@ export class Phone {
 
   #expoModules() {
     const functionsFor = (name: string, get: string, request: string) => ({
-      [get]: async () => this.#expoResponse(name),
+      [get]: async () => {
+        await this.#takeTimeToCheck();
+        return this.#expoResponse(name);
+      },
       [request]: async () => {
         await this.#ask(name);
         return this.#expoResponse(name);

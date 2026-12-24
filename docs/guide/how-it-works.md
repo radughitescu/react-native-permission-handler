@@ -28,7 +28,7 @@ blocked prompt comes first, because the other dialogs would not help.
 - **One question at a time.** Two components can ask at the same moment. The prompts and dialogs open one
   after the other. For the same permission, one dialog answers both.
 - **One answer for a double tap.** A second `request()` while the first one runs returns the same
-  answer.
+  answer. A second `requestMore()` opens no second picker.
 
 ## Settings
 
@@ -57,12 +57,13 @@ When a component unmounts while its prompt is open, the prompt closes and `reque
 | What closes the prompts | Their buttons | Their buttons, and the back button |
 
 **On Android,** the library learns only from a request that no dialog appears any more. It goes by the
-time: an answer within a second did not come from a person. When a user has refused twice and starts the
-app again, the first `request()` leads to the blocked prompt. With an Expo package, it opens at once.
-With `react-native-permissions` or React Native alone, the pre-prompt appears once more before it.
+time: an answer within a second did not come from a person. On a slow phone, it can take one more
+`request()` to find out. When a user has refused twice and starts the app again, the first `request()`
+leads to the blocked prompt. With an Expo package, it opens at once. With `react-native-permissions` or
+React Native alone, the pre-prompt appears once more before it.
 
-**Closing the Android dialog** without an answer, with a tap next to it, is not a refusal. The dialog
-can appear again.
+**Closing the Android dialog** without an answer, with a tap next to it, is not a refusal. The next
+`request()` opens the dialog again, without the pre-prompt.
 
 **Android 16 can lose an answer.** This is
 [a bug in React Native](https://github.com/react/react-native/issues/53887), fixed in 0.80.3, 0.81.5,
@@ -72,5 +73,5 @@ five seconds, it reads the status again and goes on from there.
 ## On the web
 
 Expo packages work on the web, too, as far as the browser supports the feature. There is no blocked
-prompt, because a website cannot open the settings of the browser. Without a package for the web, the
-status is `unavailable`.
+prompt, because a website cannot open the settings of the browser. When the status is `blocked`, explain
+in your component how to change it there. Without a package for the web, the status is `unavailable`.

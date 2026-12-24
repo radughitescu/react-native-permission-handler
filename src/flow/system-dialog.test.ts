@@ -17,8 +17,10 @@ vi.mock("react-native", async () => (await import("../../test/harness")).reactNa
 
 import { forgetWarnings } from "../system/warn-once";
 import { configurePermissions, resetConfig } from "./config";
-import { checkSteps, conditionOfStep, forgetStatuses, statusOfStep } from "./statuses";
-import { type DialogResult, askSystem } from "./system-dialog";
+import { checkSteps, conditionOfStep, forgetStatuses, learnAnswer, statusOfStep } from "./statuses";
+import { type DialogResult, askSystem, openRequestFor } from "./system-dialog";
+
+const LISTENER_FOR_RETURNS = 1;
 
 let output: ReturnType<typeof spyOnConsole>;
 
@@ -142,7 +144,7 @@ describe("whether a dialog appeared", () => {
 
       await vi.advanceTimersByTimeAsync(1);
       expect(asked.result).toEqual({ status: "blocked", sawDialog: false });
-      expect(countAppStateListeners()).toBe(0);
+      expect(countAppStateListeners()).toBe(LISTENER_FOR_RETURNS);
     });
 
     it.each(["granted", "blocked"] as const)(
@@ -161,7 +163,7 @@ describe("whether a dialog appeared", () => {
         setAppState("active");
         await flush();
         expect(asked.result).toEqual({ status, sawDialog: true });
-        expect(countAppStateListeners()).toBe(0);
+        expect(countAppStateListeners()).toBe(LISTENER_FOR_RETURNS);
       },
     );
 
@@ -199,7 +201,46 @@ describe("an answer just before the limit", () => {
     useAndroid();
     ask(createStep("camera", { dialogProof: "time", request: () => new Promise(() => {}) }));
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(countAppStateListeners()).toBe(0);
+    expect(countAppStateListeners()).toBe(LISTENER_FOR_RETURNS);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("an open request", () => {
+  it("can be found until it ends", async () => {
+    const first = askWithAnswer();
+    const earlier = openRequestFor(first.step);
+    expect(earlier).not.toBeNull();
+
+    const second = askWithAnswer();
+    const latest = openRequestFor(second.step);
+    expect(latest).not.toBe(earlier);
+    await first.reply("denied");
+    expect(openRequestFor(second.step)).toBe(latest);
+    await second.reply("denied");
+    expect(openRequestFor(second.step)).toBeNull();
+  });
+
+  it("does not put a block of another permission in doubt", async () => {
+    learnAnswer(createStep("location", { dialogProof: "time" }), "blocked", false);
+    const asked = askWithAnswer({ dialogProof: "time" });
+    setAppState("background");
+    await vi.advanceTimersByTimeAsync(5_000);
+    await asked.reply("granted");
+    setAppState("active");
+    await flush();
+    expect(conditionOfStep("location")).toBe("blocked");
+  });
+
+  it("does not hide a visit to Settings when it never gets an answer", async () => {
+    learnAnswer(createStep("location", { dialogProof: "time" }), "blocked", false);
+    askWithAnswer({ mayTakeLong: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    setAppState("background");
+    await vi.advanceTimersByTimeAsync(5_000);
+    setAppState("active");
+    await flush();
+    expect(conditionOfStep("location")).toBe("doubtful");
   });
 });
 
@@ -370,27 +411,17 @@ describe("the hint about the manifest of Android", () => {
     expect(output.warnings()).toEqual([]);
   });
 
+  it("is not given when the user closes the dialog", async () => {
+    const asked = askWithAnswer({ ...silent, request: undefined });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await asked.reply("blocked");
+    expect(output.warnings()).toEqual([]);
+  });
+
   it("is not given for permissions that are not in the manifest", async () => {
     ask(createStep("own:health", { ...silent, manifestNames: [] }));
     await flush();
     expect(output.warnings()).toEqual([]);
-  });
-});
-
-describe("an app that is not active", () => {
-  it.each(["inactive", "background"] as const)("is awaited: %s", async (state) => {
-    setAppState(state);
-    const asked = askWithAnswer({ dialogProof: "absence" });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(asked.step.request).not.toHaveBeenCalled();
-
-    setAppState("active");
-    await flush();
-    expect(asked.step.request).toHaveBeenCalledTimes(1);
-
-    await asked.reply("blocked");
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(asked.result).toEqual({ status: "blocked", sawDialog: false });
   });
 });
 
@@ -430,13 +461,13 @@ describe("the event dialogAnswered", () => {
   it("says denied on Android until no dialog can appear any more", async () => {
     useAndroid();
     const seen: string[] = [];
-    for (const _ of ["closed", "refused"]) {
+    for (const answer of ["blocked", "blocked", "denied", "blocked"] as const) {
       const asked = askWithAnswer({ dialogProof: "time" });
       await vi.advanceTimersByTimeAsync(2_000);
-      await asked.reply("blocked");
+      await asked.reply(answer);
       seen.push(statusOfStep("camera"));
     }
-    expect(seen).toEqual(["denied", "blocked"]);
+    expect(seen).toEqual(["denied", "denied", "denied", "blocked"]);
     expect(events.map((event) => event.status)).toEqual(seen);
   });
 

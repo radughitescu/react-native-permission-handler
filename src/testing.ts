@@ -49,6 +49,7 @@ export function mockPermissions<OwnName extends string = never>(
     id,
     name,
     dialogProof: "status",
+    asksFor: [id],
     manifestNames: [],
     check: () => read(name),
     async request() {

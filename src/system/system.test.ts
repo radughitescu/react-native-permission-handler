@@ -354,6 +354,13 @@ describe("react-native-permissions on Android", () => {
     expect(await checkAll("location")).toEqual(["limited"]);
   });
 
+  it("does not mistake access to all photos for a selection of videos", async () => {
+    installNative({ READ_MEDIA_IMAGES: "granted", READ_MEDIA_VISUAL_USER_SELECTED: "granted" });
+
+    expect(await checkAll("photos")).toEqual(["granted"]);
+    expect(await checkAll("videos")).toEqual(["denied"]);
+  });
+
   it("reports the worst answer", async () => {
     installNative({}, { BLUETOOTH_SCAN: "denied", BLUETOOTH_CONNECT: "blocked" });
 
@@ -467,6 +474,14 @@ describe("without any package", () => {
     expect(await checkAll("camera")).toEqual(["unavailable"]);
     expect(consoleError.mock.calls[0]?.[0]).not.toMatch("react-native-permissions,");
     expect(consoleError.mock.calls[0]?.[0]).toMatch("expo-camera or expo-image-picker");
+  });
+
+  it("knows native names on the web, where they are unavailable", async () => {
+    on("web", 0);
+    for (const name of ["android.permission.READ_SMS", "ios.permission.FACE_ID"] as const) {
+      expect(await checkAll(name)).toEqual(["unavailable"]);
+    }
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("lists the known names when the name is not one of them", async () => {

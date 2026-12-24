@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { countAppStateListeners, resetHarness, setAppState } from "../../test/harness";
+import { countAppStateListeners, flush, resetHarness, setAppState } from "../../test/harness";
 
 vi.mock("react-native", async () => (await import("../../test/harness")).reactNative);
 
-import { onReturnToForeground, seesAbsence, watchForeground, whenActive } from "./foreground";
+import {
+  announceDialog,
+  forgetDialogs,
+  onReturnToForeground,
+  seesAbsence,
+  untilActive,
+  watchForeground,
+} from "./foreground";
 
 beforeEach(() => vi.useFakeTimers());
 
@@ -22,7 +29,7 @@ describe("onReturnToForeground", () => {
     vi.advanceTimersByTime(700);
     setAppState("active");
     setAppState("active");
-    expect(listener.mock.calls).toEqual([[1_000]]);
+    expect(listener.mock.calls).toEqual([[{ ms: 1_000, isForDialog: false }]]);
   });
 
   it("counts from now when the app is already away", () => {
@@ -31,27 +38,47 @@ describe("onReturnToForeground", () => {
     onReturnToForeground(listener);
     vi.advanceTimersByTime(200);
     setAppState("active");
-    expect(listener.mock.calls).toEqual([[200]]);
+    expect(listener.mock.calls).toEqual([[{ ms: 200, isForDialog: false }]]);
+  });
+
+  it("tells whether a dialog was open when the app went away", () => {
+    const listener = vi.fn();
+    onReturnToForeground(listener);
+    const seen = () => listener.mock.calls.splice(0).map(([absence]) => absence.isForDialog);
+
+    const close = announceDialog();
+    setAppState("background");
+    close();
+    setAppState("active");
+    expect(seen()).toEqual([true]);
+
+    setAppState("background");
+    announceDialog();
+    setAppState("active");
+    expect(seen()).toEqual([false]);
+
+    forgetDialogs();
+    setAppState("background");
+    setAppState("active");
+    expect(seen()).toEqual([false]);
   });
 });
 
-describe("whenActive", () => {
-  it("runs at once in an active app", () => {
-    const run = vi.fn(async () => "done");
-    void whenActive(run);
-    expect(run).toHaveBeenCalledTimes(1);
+describe("untilActive", () => {
+  it("has nothing to wait for in an active app", () => {
+    expect(untilActive()).toBeNull();
   });
 
-  it("waits for the next return, and runs once", async () => {
-    setAppState("inactive");
-    const run = vi.fn(async () => "done");
-    const result = whenActive(run);
-    expect(run).not.toHaveBeenCalled();
+  it.each(["inactive", "background"] as const)("ends with the return: %s", async (state) => {
+    setAppState(state);
+    const listener = vi.fn();
+    void untilActive()?.then(listener);
+    await flush();
+    expect(listener).not.toHaveBeenCalled();
     setAppState("active");
-    setAppState("background");
-    setAppState("active");
-    expect(await result).toBe("done");
-    expect(run).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(countAppStateListeners()).toBe(0);
   });
 });
 

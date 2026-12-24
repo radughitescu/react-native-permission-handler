@@ -7,8 +7,10 @@ vi.mock("react-native", async () => (await import("../../test/harness")).reactNa
 vi.mock("../system/load-package", async () => (await import("../../test/phone")).packageLoader);
 
 import { checkPermission, requestPermission } from "./actions";
+import { configurePermissions, resetConfig } from "./config";
 import { createFlow } from "./flow";
 import { forgetEverything } from "./reset";
+import { subscribeToStatuses } from "./statuses";
 
 let phone: Phone;
 let output: ReturnType<typeof spyOnConsole>;
@@ -22,6 +24,7 @@ beforeEach(() => {
 afterEach(async () => {
   await settle();
   forgetEverything();
+  resetConfig();
   resetHarness();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -52,6 +55,49 @@ describe("a flow whose component goes", () => {
     expect(flow.slot.readFor(host)).toBeNull();
     expect(answer.value).toBe(false);
   });
+});
+
+describe("a flow whose component renders when access arrives", () => {
+  it("does not speak of permissions that were never blocked", async () => {
+    phone.set("location", "refused");
+    const subjects = new Set<string>();
+    configurePermissions({
+      blockedPrompt(permissions) {
+        subjects.add(permissions.join());
+        return {};
+      },
+    });
+    const names = ["location", "camera"] as const;
+    const flow = createFlow(names, {});
+    flow.slot.addHost({});
+    flow.attach();
+    const stop = subscribeToStatuses(() => queueMicrotask(() => flow.update(names, {})));
+    void flow.request();
+    await settle();
+    await phone.leaveAndReturn(() => phone.set("location", "granted"));
+    stop();
+    expect(phone.openDialog).toBe("camera");
+    expect([...subjects]).toEqual(["location"]);
+  });
+});
+
+describe("requestPermission() without a component on the screen", () => {
+  it.each(["expo", "react-native-permissions"] as const)(
+    "notices that Settings brought the Android dialog back: %s",
+    async (source) => {
+      phone = new Phone("android", source);
+      phone.set("location", "refused");
+      const blocked = track(requestPermission("location"));
+      await settle();
+      expect(blocked.value).toBe(false);
+
+      await phone.leaveAndReturn(() => phone.set("location", "undetermined"));
+      const answer = track(requestPermission("location"));
+      await settle();
+      await phone.allow();
+      expect(answer.value).toBe(true);
+    },
+  );
 });
 
 describe("an empty list", () => {

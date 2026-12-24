@@ -1,14 +1,17 @@
 import { hasAccess } from "../core/status";
-import {
-  FASTEST_HUMAN_ACTION_MS,
-  LONGEST_DIALOG_OPENING_MS,
-  LONGEST_SILENCE_MS,
-} from "../core/timing";
+import { LONGEST_DIALOG_OPENING_MS, LONGEST_SILENCE_MS } from "../core/timing";
 import type { SystemAnswer, SystemStep } from "../system/system";
 import { giveHint, reportMistake } from "../system/warn-once";
 import type { CheckedStatus } from "../types";
-import { seesAbsence, watchForeground, whenActive } from "./foreground";
-import { checkSteps, learnAnswer, statusOfStep, wasRefused } from "./statuses";
+import { announceDialog, seesAbsence, watchForeground } from "./foreground";
+import { rememberRefusal } from "./refusals";
+import {
+  checkSteps,
+  hasAnswer,
+  learnAnswer,
+  longestSilentAnswerOf,
+  statusOfStep,
+} from "./statuses";
 
 export interface DialogResult {
   status: CheckedStatus;
@@ -16,7 +19,7 @@ export interface DialogResult {
 }
 
 function explainMissingDialog({ id, name, manifestNames }: SystemStep): void {
-  if (manifestNames.length === 0 || wasRefused(id)) return;
+  if (manifestNames.length === 0 || hasAnswer(id)) return;
   giveHint(
     "no-dialog-on-android",
     `Android answered the request for "${name}" without a dialog. If you have not refused it before, AndroidManifest.xml lacks ${manifestNames.join(" or ")}.`,
@@ -27,12 +30,14 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
   const { id, name, dialogProof, mayTakeLong } = step;
   const isAndroid = dialogProof === "time";
   const askedAt = Date.now();
+  const closeDialog = announceDialog();
   let isOver = false;
 
   return new Promise((resolve) => {
     const end = (result: DialogResult | null) => {
       if (isOver) return;
       isOver = true;
+      closeDialog();
       watch.stop();
       resolve(result);
     };
@@ -40,12 +45,13 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
     const conclude = (status: CheckedStatus, sawDialog: boolean) => {
       if (isOver) return;
       if (status === "blocked" && !sawDialog) explainMissingDialog(step);
+      if (sawDialog && !hasAccess(status)) rememberRefusal([step]);
       learnAnswer(step, status, sawDialog);
       end({ status, sawDialog });
     };
 
     const didDialogAppear = () => {
-      if (isAndroid) return Date.now() - askedAt >= FASTEST_HUMAN_ACTION_MS;
+      if (isAndroid) return Date.now() - askedAt >= longestSilentAnswerOf(id);
       return dialogProof === "status" || watch.wasAway();
     };
 
@@ -61,6 +67,7 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
     };
 
     const handleSilence = async () => {
+      closeDialog();
       onSilence();
       const wasAway = watch.wasAway();
       if (mayTakeLong || (wasAway && !isAndroid)) return;
@@ -99,6 +106,21 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
   });
 }
 
+const openRequests = new Map<string, Promise<DialogResult | null>>();
+
+export function openRequestFor({ id }: SystemStep): Promise<DialogResult | null> | null {
+  return openRequests.get(id) ?? null;
+}
+
+export function forgetRequests(): void {
+  openRequests.clear();
+}
+
 export function askSystem(step: SystemStep, onSilence: () => void): Promise<DialogResult | null> {
-  return whenActive(() => request(step, onSilence));
+  const result = request(step, onSilence);
+  openRequests.set(step.id, result);
+  void result.then(() => {
+    if (openRequests.get(step.id) === result) openRequests.delete(step.id);
+  });
+  return result;
 }

@@ -75,8 +75,8 @@ These are the types:
 | `prePromptDismissed` | The user has closed the pre-prompt. |
 | `dialogAnswered` | The user has answered the system dialog. |
 | `blockedPromptShown` | The prompt that offers Settings has appeared. |
-| `blockedPromptDismissed` | The user has closed it without a visit to Settings. |
-| `settingsOpened` | The app has opened Settings. |
+| `blockedPromptDismissed` | The user has closed it. |
+| `settingsOpened` | The app opens Settings. |
 | `statusChanged` | The status is a different one, also when the user has changed it in Settings. |
 
 An error in `onEvent` does not stop the flow. React Native logs it.

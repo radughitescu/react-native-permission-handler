@@ -1,4 +1,5 @@
 import { currentSystem } from "../system/current-system";
+import type { SystemStep } from "../system/system";
 
 const JUST_NOW_MS = 500;
 
@@ -6,20 +7,24 @@ const counts = new Map<string, number>();
 const justNow = new Set<string>();
 const listeners = new Set<() => void>();
 
-export function countRefusals(ids: readonly string[]): number {
-  return ids.reduce((sum, id) => sum + (counts.get(id) ?? 0), 0);
+function countOf(name: string): number {
+  return counts.get(name) ?? 0;
 }
 
-export function wereJustRefused(ids: readonly string[]): boolean {
-  return ids.some((id) => justNow.has(id));
+export function countRefusals(steps: readonly SystemStep[]): number {
+  return steps.flatMap((step) => step.asksFor).reduce((sum, name) => sum + countOf(name), 0);
 }
 
-export function rememberRefusal(ids: readonly string[]): void {
-  for (const id of ids) {
-    counts.set(id, countRefusals([id]) + 1);
+export function wereJustRefused(steps: readonly SystemStep[]): boolean {
+  return steps.some((step) => step.asksFor.some((name) => justNow.has(name)));
+}
+
+export function rememberRefusal(steps: readonly SystemStep[]): void {
+  for (const name of new Set(steps.flatMap((step) => step.asksFor))) {
+    counts.set(name, countOf(name) + 1);
     if (currentSystem().isMock) continue;
-    justNow.add(id);
-    setTimeout(() => justNow.delete(id), JUST_NOW_MS);
+    justNow.add(name);
+    setTimeout(() => justNow.delete(name), JUST_NOW_MS);
   }
   for (const listener of [...listeners]) listener();
 }
@@ -30,6 +35,5 @@ export function subscribeToRefusals(listener: () => void): () => void {
 }
 
 export function forgetRefusals(): void {
-  counts.clear();
   justNow.clear();
 }

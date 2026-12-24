@@ -58,6 +58,22 @@ describe("a prompt", () => {
     expect(view()).toBeNull();
   });
 
+  it("ends with its button, when the button has nothing else to do", async () => {
+    const { slot, host } = createSlot();
+    slot.addHost(host);
+    const events = vi.fn();
+    const opened = slot.open({
+      kind: "prePrompt",
+      prompt: content,
+      onShown: () => events("shown"),
+      onMissingHost: () => events("missing"),
+    });
+    slot.readFor(host)?.confirm();
+    expect(await opened.outcome).toBe("confirmed");
+    expect(slot.readFor(host)).toBeNull();
+    expect(events.mock.calls).toEqual([["shown"]]);
+  });
+
   it("makes room for the next one, which only its owner can close", async () => {
     const { slot, host, open, view } = createSlot();
     slot.addHost(host);

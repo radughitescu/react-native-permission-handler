@@ -206,6 +206,22 @@ describe("PermissionGate", () => {
     expect(phone.dialogs).toEqual(["camera", "microphone"]);
   });
 
+  it("does not bring back a refused dialog when another gate takes its place", async () => {
+    phone = new Phone("android", "react-native-permissions");
+    const gate = (key: string) => (
+      <PermissionGate key={key} permission="camera" fallback={fallback}>
+        {scanner}
+      </PermissionGate>
+    );
+    const screen = openScreen(gate("first"));
+    await settle();
+    screen.rerender(gate("second"));
+    await phone.refuse();
+    await pass(5_000);
+    expect(phone.dialogs).toEqual(["camera"]);
+    expect(screen.texts()).toEqual(["No camera"]);
+  });
+
   it("names a missing fallback once it is needed", async () => {
     const props = { permission: "camera", children: scanner } as const;
     const gate = Reflect.apply(createElement, null, [PermissionGate, props]);

@@ -129,12 +129,10 @@ describe("the blocked prompt", () => {
     expect(blockedPrompt({}, false)).toMatchObject({ title: "Camera access is off" });
   });
 
-  it("stays away where no settings page can be opened, unless the hook asks for one", () => {
+  it("stays away where no settings page can be opened", () => {
     const context = { permissions: ["camera"], steps: ["camera"], os: "web" };
     expect(resolvePrompt("blockedPrompt", undefined, { title: "Off" }, context)).toBeNull();
-    expect(resolvePrompt("blockedPrompt", { message: "Click the lock." }, {}, context)).toEqual(
-      expect.objectContaining({ message: "Click the lock." }),
-    );
+    expect(resolvePrompt("blockedPrompt", { title: "Off" }, {}, context)).toBeNull();
   });
 
   it("does not insist on tracking", () => {

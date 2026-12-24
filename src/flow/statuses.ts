@@ -5,6 +5,7 @@ import {
   afterCheck,
   afterReturn,
   conditionOf,
+  longestSilentAnswer,
   statusOf,
 } from "../core/knowledge";
 import type { Condition } from "../core/next-step";
@@ -13,7 +14,7 @@ import type { SystemStep } from "../system/system";
 import { reportMistake } from "../system/warn-once";
 import type { CheckedStatus, PermissionStatus } from "../types";
 import { emit } from "./config";
-import { onReturnToForeground, watchForeground } from "./foreground";
+import { type Absence, onReturnToForeground, watchForeground } from "./foreground";
 
 interface Entry {
   step: SystemStep;
@@ -31,7 +32,14 @@ function nextMoment(): number {
   return lastMoment;
 }
 
+async function handleReturn({ ms, isForDialog }: Absence): Promise<void> {
+  await refreshStatuses();
+  if (isForDialog || ms < FASTEST_HUMAN_ACTION_MS) return;
+  for (const entry of entries.values()) learn(entry, afterReturn(entry.knowledge));
+}
+
 function entryFor(step: SystemStep): Entry {
+  stopListeningToReturns ??= onReturnToForeground(handleReturn);
   const entry = entries.get(step.id) ?? { step, knowledge: NOTHING_KNOWN, knownSince: 0 };
   entry.step = step;
   entries.set(step.id, entry);
@@ -71,8 +79,12 @@ export function conditionOfStep(id: string): Condition {
   return entry ? conditionOf(entry.knowledge, isCheckCertain(entry.step)) : "askable";
 }
 
-export function wasRefused(id: string): boolean {
-  return entries.get(id)?.knowledge.wasRefused === true;
+export function hasAnswer(id: string): boolean {
+  return (entries.get(id)?.knowledge ?? NOTHING_KNOWN).dialog !== "untried";
+}
+
+export function longestSilentAnswerOf(id: string): number {
+  return longestSilentAnswer(entries.get(id)?.knowledge ?? NOTHING_KNOWN);
 }
 
 export function learnAnswer(step: SystemStep, answer: CheckedStatus, sawDialog: boolean): void {
@@ -125,28 +137,14 @@ export async function refreshStatuses(): Promise<void> {
   await checkSteps([...entries.values()].map((entry) => entry.step));
 }
 
-async function handleReturn(awayMs: number): Promise<void> {
-  await refreshStatuses();
-  if (awayMs < FASTEST_HUMAN_ACTION_MS) return;
-  for (const entry of entries.values()) learn(entry, afterReturn(entry.knowledge));
-}
-
-function listenToReturns(): void {
-  stopListeningToReturns?.();
-  stopListeningToReturns = listeners.size > 0 ? onReturnToForeground(handleReturn) : null;
-}
-
 export function subscribeToStatuses(listener: () => void): () => void {
   listeners.add(listener);
-  if (listeners.size === 1) listenToReturns();
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) listenToReturns();
-  };
+  return () => listeners.delete(listener);
 }
 
 export function forgetStatuses(): void {
   entries.clear();
-  listenToReturns();
+  stopListeningToReturns?.();
+  stopListeningToReturns = null;
   notify();
 }

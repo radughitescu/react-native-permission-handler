@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   catchRejections,
+  countAppStateListeners,
   createStep,
   deferredStatus,
   flush,
@@ -14,6 +15,7 @@ vi.mock("react-native", async () => (await import("../../test/harness")).reactNa
 
 import { forgetWarnings } from "../system/warn-once";
 import { configurePermissions, resetConfig } from "./config";
+import { announceDialog } from "./foreground";
 import {
   checkSteps,
   conditionOfStep,
@@ -198,6 +200,7 @@ describe("forgetStatuses", () => {
     await checked;
 
     expect(statusOfStep("camera")).toBe("unknown");
+    expect(countAppStateListeners()).toBe(0);
   });
 });
 
@@ -221,10 +224,9 @@ describe("forgetStatuses with a component on the screen", () => {
 });
 
 describe("the return to the foreground", () => {
-  it("refreshes everything as long as somebody listens", async () => {
+  it("refreshes everything, whether somebody listens or not", async () => {
     const camera = createStep("camera");
     await checkSteps([camera]);
-    const stop = subscribe(() => {});
     camera.check.mockResolvedValue("granted");
 
     setAppState("background");
@@ -234,12 +236,12 @@ describe("the return to the foreground", () => {
     await flush();
     expect(statusOfStep("camera")).toBe("granted");
 
-    stop();
-    camera.check.mockClear();
+    subscribe(() => {})();
+    camera.check.mockResolvedValue("denied");
     setAppState("background");
     setAppState("active");
     await flush();
-    expect(camera.check).not.toHaveBeenCalled();
+    expect(statusOfStep("camera")).toBe("denied");
   });
 
   it("puts a block on Android in doubt", async () => {
@@ -264,6 +266,20 @@ describe("the return to the foreground", () => {
 
     setAppState("background");
     await vi.advanceTimersByTimeAsync(999);
+    setAppState("active");
+    await flush();
+
+    expect(conditionOfStep("camera")).toBe("blocked");
+  });
+
+  it("does not do that after a dialog that the app has opened", async () => {
+    const camera = createStep("camera", { dialogProof: "time" });
+    learnAnswer(camera, "blocked", false);
+
+    const close = announceDialog();
+    setAppState("background");
+    await vi.advanceTimersByTimeAsync(10_000);
+    close();
     setAppState("active");
     await flush();
 

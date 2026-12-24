@@ -1,20 +1,17 @@
 import type { CheckedStatus, PermissionStatus } from "../types";
 import type { Condition } from "./next-step";
 import { hasAccess } from "./status";
+import { FASTEST_HUMAN_ACTION_MS } from "./timing";
+
+type Dialog = "untried" | "refused" | "unclear" | "gone" | "maybeBack";
 
 export interface Knowledge {
   readonly reported: CheckedStatus | null;
-  readonly wasRefused: boolean;
-  readonly isBlocked: boolean;
-  readonly isDoubtful: boolean;
+  readonly dialog: Dialog;
+  readonly unclearAnswers: number;
 }
 
-export const NOTHING_KNOWN: Knowledge = {
-  reported: null,
-  wasRefused: false,
-  isBlocked: false,
-  isDoubtful: false,
-};
+export const NOTHING_KNOWN: Knowledge = { reported: null, dialog: "untried", unclearAnswers: 0 };
 
 export function afterCheck(knowledge: Knowledge, status: CheckedStatus): Knowledge {
   return { ...(hasAccess(status) ? NOTHING_KNOWN : knowledge), reported: status };
@@ -26,33 +23,35 @@ export function afterAnswer(
   sawDialog: boolean,
 ): Knowledge {
   if (hasAccess(status) || status === "unavailable") return afterCheck(knowledge, status);
-  const isBlocked = status === "blocked" && (!sawDialog || knowledge.wasRefused);
-  return {
-    reported: status,
-    wasRefused: true,
-    isBlocked,
-    isDoubtful: status === "blocked" && !isBlocked,
-  };
+  if (status === "denied") return { reported: status, dialog: "refused", unclearAnswers: 0 };
+  if (!sawDialog || knowledge.dialog === "refused") {
+    return { reported: status, dialog: "gone", unclearAnswers: 0 };
+  }
+  return { reported: status, dialog: "unclear", unclearAnswers: knowledge.unclearAnswers + 1 };
 }
 
 export function afterReturn(knowledge: Knowledge): Knowledge {
-  return knowledge.isBlocked ? { ...knowledge, isDoubtful: true } : knowledge;
+  return knowledge.dialog === "gone" ? { ...knowledge, dialog: "maybeBack" } : knowledge;
+}
+
+export function longestSilentAnswer({ unclearAnswers }: Knowledge): number {
+  return FASTEST_HUMAN_ACTION_MS * (1 + unclearAnswers / 2);
 }
 
 export function statusOf(knowledge: Knowledge, isCheckCertain: boolean): PermissionStatus {
-  const { reported, isBlocked } = knowledge;
+  const { reported, dialog } = knowledge;
   if (reported === null) return "unknown";
   if (isCheckCertain || hasAccess(reported) || reported === "unavailable") return reported;
-  return isBlocked ? "blocked" : "denied";
+  return dialog === "gone" || dialog === "maybeBack" ? "blocked" : "denied";
 }
 
 export function conditionOf(knowledge: Knowledge, isCheckCertain: boolean): Condition {
-  const { reported, isBlocked, isDoubtful } = knowledge;
+  const { reported, dialog } = knowledge;
   if (reported === null) return "askable";
   if (hasAccess(reported)) return "granted";
   if (reported === "unavailable") return "unavailable";
   if (isCheckCertain) return reported === "blocked" ? "blocked" : "askable";
-  if (isDoubtful) return "doubtful";
-  if (isBlocked) return "blocked";
+  if (dialog === "gone") return "blocked";
+  if (dialog === "unclear" || dialog === "maybeBack") return "doubtful";
   return reported === "blocked" ? "doubtful" : "askable";
 }

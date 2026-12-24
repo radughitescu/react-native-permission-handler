@@ -18,10 +18,13 @@ it("gives one turn after the other, in the order of arrival", async () => {
   const first = join("first");
   const second = join("second");
   const third = join("third");
+  const whose = () => [first, second, third].map((turn) => turn.isMine());
   await settle();
   expect(order).toEqual(["first"]);
+  expect(whose()).toEqual([true, false, false]);
 
   first.release();
+  expect(whose()).toEqual([false, true, false]);
   await settle();
   expect(order).toEqual(["first", "second"]);
 

@@ -68,6 +68,7 @@ export function createStep(id: string, { check, request, ...overrides }: StepOve
     id,
     name: id.replace("own:", ""),
     dialogProof: "status",
+    asksFor: [id],
     manifestNames: [],
     check: vi.fn<Check>(check ?? (async () => "denied")),
     request: vi.fn<SystemStep["request"]>(request ?? (async () => ({ status: "granted" }))),

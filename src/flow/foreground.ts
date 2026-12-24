@@ -4,26 +4,44 @@ function isAway(state: unknown): boolean {
   return state === "background" || state === "inactive";
 }
 
-export function onReturnToForeground(listener: (awayMs: number) => void): () => void {
-  let leftAt = isAway(AppState.currentState) ? Date.now() : null;
+const openDialogs = new Set<object>();
+
+export function announceDialog(): () => void {
+  const dialog = {};
+  openDialogs.add(dialog);
+  return () => openDialogs.delete(dialog);
+}
+
+export function forgetDialogs(): void {
+  openDialogs.clear();
+}
+
+export interface Absence {
+  ms: number;
+  isForDialog: boolean;
+}
+
+export function onReturnToForeground(listener: (absence: Absence) => void): () => void {
+  const leave = () => ({ at: Date.now(), isForDialog: openDialogs.size > 0 });
+  let left = isAway(AppState.currentState) ? leave() : null;
   const subscription = AppState.addEventListener("change", (state) => {
     if (isAway(state)) {
-      leftAt ??= Date.now();
-    } else if (leftAt !== null) {
-      const awayMs = Date.now() - leftAt;
-      leftAt = null;
-      listener(awayMs);
+      left ??= leave();
+    } else if (left !== null) {
+      const { at, isForDialog } = left;
+      left = null;
+      listener({ ms: Date.now() - at, isForDialog });
     }
   });
   return () => subscription.remove();
 }
 
-export function whenActive<T>(run: () => Promise<T>): Promise<T> {
-  if (!isAway(AppState.currentState)) return run();
+export function untilActive(): Promise<void> | null {
+  if (!isAway(AppState.currentState)) return null;
   return new Promise((resolve) => {
     const stop = onReturnToForeground(() => {
       stop();
-      resolve(run());
+      resolve();
     });
   });
 }

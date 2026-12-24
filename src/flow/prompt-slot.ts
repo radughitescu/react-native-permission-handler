@@ -12,7 +12,7 @@ export interface PromptRequest {
   kind: PromptKind;
   prompt: ResolvedPrompt;
   onShown: () => void;
-  onConfirm: () => void;
+  onConfirm?: () => void;
   onMissingHost: () => void;
 }
 
@@ -116,16 +116,22 @@ export function createPromptSlot(): PromptSlot {
         closeAs("skipped");
       };
 
+      const confirm = () => {
+        if (!isOpen()) return;
+        if (request.onConfirm) request.onConfirm();
+        else close("confirmed");
+      };
+
       state = opened;
+      markAsSeen();
       show({
         key: nextKey(),
         kind: request.kind,
         prompt: request.prompt,
-        confirm: () => isOpen() && request.onConfirm(),
+        confirm,
         dismiss: () => closeAs("dismissed"),
         skip: () => closeAs("skipped"),
       });
-      markAsSeen();
       setTimeout(giveUp, currentSystem().isMock ? 0 : FASTEST_HUMAN_ACTION_MS);
       return { outcome, close: closeAs };
     },

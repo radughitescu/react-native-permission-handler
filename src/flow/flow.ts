@@ -4,8 +4,9 @@ import type { PromptKind } from "../core/prompt-texts";
 import { combineStatuses } from "../core/status";
 import { stepIdsOf } from "../system/system";
 import type { AnyPermission, PermissionOptions, PermissionStatus } from "../types";
-import { checkAll, nameOf, openSettingsFor, requestMoreOf, statusOf, uniqueSteps } from "./actions";
+import { checkAll, nameOf, openSettingsFor, statusOf, uniqueSteps } from "./actions";
 import { readConfig } from "./config";
+import { type MoreRequest, startMore } from "./more";
 import { type PromptSlot, createPromptSlot } from "./prompt-slot";
 import { type Run, startRun } from "./run";
 import { statusOfStep } from "./statuses";
@@ -49,6 +50,8 @@ export function createFlow(
   let options = initialOptions;
   let isAttached = false;
   let request: Request | null = null;
+  let moreRequest: MoreRequest | null = null;
+  let latestBlocked = { permissions: names, steps: names };
 
   const view = (read: (permission: AnyPermission) => PermissionStatus): StatusView => {
     const statuses = initialPermissions.map(read);
@@ -65,12 +68,12 @@ export function createFlow(
   const findPrompt = (kind: PromptKind): ResolvedPrompt | null => {
     const isBlocked = (id: string) => statusOfStep(id) === "blocked";
     const blocked = permissions.filter((each) => stepIdsOf(each).some(isBlocked));
-    const isAboutAll = kind === "prePrompt" || blocked.length === 0;
-    return resolvePrompt(kind, options[kind], readConfig()[kind], {
-      permissions: isAboutAll ? names : blocked.map(nameOf),
-      steps: isAboutAll ? names : [...new Set(blocked.flatMap(stepIdsOf))].filter(isBlocked),
-      os: Platform.OS,
-    });
+    if (blocked.length > 0) {
+      const steps = [...new Set(blocked.flatMap(stepIdsOf))].filter(isBlocked);
+      latestBlocked = { permissions: blocked.map(nameOf), steps };
+    }
+    const subject = kind === "prePrompt" ? { permissions: names, steps: names } : latestBlocked;
+    return resolvePrompt(kind, options[kind], readConfig()[kind], { ...subject, os: Platform.OS });
   };
 
   const openSettings = () => openSettingsFor(permissions);
@@ -139,6 +142,11 @@ export function createFlow(
     },
     check: () => checkAll(permissions),
     openSettings,
-    requestMore: () => requestMoreOf(permissions),
+    requestMore() {
+      if (!moreRequest || moreRequest.isOver()) {
+        moreRequest = startMore(permissions, () => !isAttached);
+      }
+      return moreRequest.result;
+    },
   };
 }

@@ -7,6 +7,7 @@ import type { SystemStep } from "../system/system";
 import { giveHint, reportMistake } from "../system/warn-once";
 import type { PermissionEvent } from "../types";
 import { emit } from "./config";
+import { untilActive } from "./foreground";
 import {
   type OpenedPrompt,
   type PromptOutcome,
@@ -15,7 +16,7 @@ import {
 } from "./prompt-slot";
 import { countRefusals, rememberRefusal, subscribeToRefusals, wereJustRefused } from "./refusals";
 import { checkSteps, conditionOfStep, statusOfStep, subscribeToStatuses } from "./statuses";
-import { askSystem } from "./system-dialog";
+import { askSystem, openRequestFor } from "./system-dialog";
 import { type Turn, takeTurn } from "./turns";
 
 export interface RunContext {
@@ -34,21 +35,27 @@ export interface Run {
   leave: () => void;
 }
 
+function isRelated(step: SystemStep, other: SystemStep): boolean {
+  return other !== step && other.asksFor.some((name) => step.asksFor.includes(name));
+}
+
 export function startRun(context: RunContext): Run {
   const { names, steps, slot, findPrompt, openSettings, isGone } = context;
-  const ids = steps.map((step) => step.id);
-  const refusalsBefore = countRefusals(ids);
-  const wasJustRefused = wereJustRefused(ids);
+  const refusalsBefore = countRefusals(steps);
+  const wasJustRefused = wereJustRefused(steps);
   let turn: Turn | null = null;
   let latestPrompt: (OpenedPrompt & { kind: PromptKind }) | null = null;
   let needsPrePrompt = true;
+  let hadToWait = false;
   let isAbandoned = false;
   let wake = () => {};
 
-  const report = (type: PermissionEvent["type"]) =>
-    emit({ type, permissions: names, status: combineStatuses(ids.map(statusOfStep)) });
+  const report = (type: PermissionEvent["type"]) => {
+    const status = combineStatuses(steps.map((step) => statusOfStep(step.id)));
+    emit({ type, permissions: names, status });
+  };
 
-  const wasRefusedElsewhere = () => wasJustRefused || countRefusals(ids) !== refusalsBefore;
+  const wasRefusedElsewhere = () => wasJustRefused || countRefusals(steps) !== refusalsBefore;
 
   const closePrompt = () => {
     latestPrompt?.close();
@@ -62,6 +69,11 @@ export function startRun(context: RunContext): Run {
   const releaseTurn = () => {
     turn?.release();
     turn = null;
+  };
+
+  const letOthersGoOn = () => {
+    isAbandoned = true;
+    releaseTurn();
   };
 
   const nextChange = () =>
@@ -83,14 +95,13 @@ export function startRun(context: RunContext): Run {
         `The button of the pre-prompt for "${names.join(", ")}" says "${prompt.confirmLabel}". App Review rejects buttons that look like the ones of the system dialog. Use "Continue" or "Next".`,
       );
     }
-    const opened = prompts.open({
+    return prompts.open({
       kind,
       prompt,
       onShown: () => report(isPrePrompt ? "prePromptShown" : "blockedPromptShown"),
-      onConfirm: isPrePrompt ? () => opened.close("confirmed") : openSettings,
+      onConfirm: isPrePrompt ? undefined : openSettings,
       onMissingHost: explainMissingHost,
     });
-    return opened;
   }
 
   async function present(kind: PromptKind): Promise<PromptOutcome | "changed"> {
@@ -117,7 +128,7 @@ export function startRun(context: RunContext): Run {
     if (outcome === "confirmed") report("prePromptConfirmed");
     if (outcome === "dismissed") {
       report("prePromptDismissed");
-      rememberRefusal(ids.filter((id) => !hasAccess(statusOfStep(id))));
+      rememberRefusal(steps.filter((step) => !hasAccess(statusOfStep(step.id))));
     }
     return outcome === "confirmed" || outcome === "skipped";
   }
@@ -127,33 +138,48 @@ export function startRun(context: RunContext): Run {
     if (outcome === "changed") return true;
     if (outcome === "dismissed") {
       report("blockedPromptDismissed");
-      rememberRefusal(ids.filter((id) => statusOfStep(id) === "blocked"));
+      rememberRefusal(steps.filter((step) => statusOfStep(step.id) === "blocked"));
     }
     return false;
   }
 
   async function ask(step: SystemStep): Promise<boolean> {
+    const absence = untilActive();
+    if (absence) {
+      await absence;
+      return true;
+    }
     if (statusOfStep(step.id) !== "blocked") closePrompt();
-    const result = await askSystem(step, () => {
-      isAbandoned = true;
-      releaseTurn();
-    });
+    const result = await askSystem(step, letOthersGoOn);
     if (!result) return false;
-    if (hasAccess(result.status)) return true;
-    if (result.sawDialog) rememberRefusal([step.id]);
-    return result.status === "blocked" && !result.sawDialog;
+    const { status, sawDialog } = result;
+    if (sawDialog) needsPrePrompt = false;
+    if (hasAccess(status)) {
+      await checkSteps(steps.filter((other) => isRelated(step, other)));
+      return true;
+    }
+    return status === "blocked" && !sawDialog;
   }
 
   async function run(): Promise<boolean> {
     await checkSteps(steps);
     for (;;) {
       const showsPrePrompt = needsPrePrompt && slot !== null && findPrompt("prePrompt") !== null;
-      const next = nextStep(ids.map(conditionOfStep), showsPrePrompt);
+      const conditions = steps.map((step) => conditionOfStep(step.id));
+      const next = nextStep(conditions, showsPrePrompt);
       if (next.type === "done") return next.isGranted;
       if (isGone() || wasRefusedElsewhere()) return false;
-      if (!turn) {
-        turn = takeTurn(giveWay);
-        if (!(await turn.ready)) return false;
+      turn ??= takeTurn(giveWay);
+      if (!turn.isMine()) {
+        hadToWait = true;
+        if (!(await Promise.race([turn.ready, nextChange()]))) return false;
+        continue;
+      }
+      const needed = steps.filter((_, index) => conditions[index] !== "granted");
+      const openRequest = hadToWait && needed.map(openRequestFor).find((request) => request);
+      if (openRequest) {
+        letOthersGoOn();
+        await Promise.race([openRequest, nextChange()]);
         continue;
       }
       const step = next.type === "ask" ? steps[next.index] : undefined;
@@ -180,7 +206,7 @@ export function startRun(context: RunContext): Run {
       if (slot?.isIgnored()) slot.remount();
     },
     leave() {
-      releaseTurn();
+      if (!turn?.isMine()) releaseTurn();
       latestPrompt?.close();
     },
   };

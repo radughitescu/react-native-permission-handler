@@ -25,6 +25,7 @@ export interface SystemStep {
   name: string;
   dialogProof: DialogProof;
   mayTakeLong?: boolean;
+  asksFor: readonly string[];
   manifestNames: readonly string[];
   check: () => PermissionStatus | Promise<CheckedStatus>;
   request: () => Promise<SystemAnswer>;
@@ -76,6 +77,7 @@ function settledStep(id: string, status: CheckedStatus, explain = () => {}): Sys
     id,
     name: id,
     dialogProof: "status",
+    asksFor: [id],
     manifestNames: [],
     check,
     request: async () => ({ status: await check() }),
@@ -93,6 +95,7 @@ function askedStep(
     name: id,
     dialogProof: dialogProof(id),
     mayTakeLong: Platform.OS !== "ios" && Platform.OS !== "android",
+    asksFor: plan === null || typeof plan === "string" ? [id] : plan.ask,
     manifestNames: manifestNames(plan),
     check,
     request: async () => ({ status: await request() }),
@@ -171,6 +174,7 @@ function customStep(id: string, permission: CustomPermission): SystemStep {
     name: permission.name,
     dialogProof: "status",
     mayTakeLong: true,
+    asksFor: [id],
     manifestNames: [],
     async check() {
       const status = await permission.check();

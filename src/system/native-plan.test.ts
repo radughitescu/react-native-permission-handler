@@ -86,6 +86,11 @@ describe("on Android", () => {
       ],
       needed: ["android.permission.READ_MEDIA_IMAGES"],
       partial: "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+      partialUnless: "android.permission.READ_MEDIA_VIDEO",
+    });
+    expect(nativePlan("videos", "android", 34)).toMatchObject({
+      needed: ["android.permission.READ_MEDIA_VIDEO"],
+      partialUnless: "android.permission.READ_MEDIA_IMAGES",
     });
     expect(nativePlan("location", "android", 31)).toMatchObject({
       partial: "android.permission.ACCESS_COARSE_LOCATION",

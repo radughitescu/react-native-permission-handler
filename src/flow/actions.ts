@@ -1,15 +1,11 @@
-import { Platform } from "react-native";
 import { combineStatuses } from "../core/status";
-import { LONGEST_SILENCE_MS } from "../core/timing";
 import { currentSystem } from "../system/current-system";
 import { type SystemStep, stepIdsOf } from "../system/system";
 import { reportMistake } from "../system/warn-once";
 import type { AnyPermission, PermissionStatus } from "../types";
 import { emit } from "./config";
-import { watchForeground } from "./foreground";
 import { startRun } from "./run";
-import { checkSteps, refreshStatuses, statusOfStep } from "./statuses";
-import { takeTurn } from "./turns";
+import { checkSteps, statusOfStep } from "./statuses";
 
 export function nameOf(permission: AnyPermission): string {
   return typeof permission === "string" ? permission : permission.name;
@@ -53,35 +49,6 @@ export async function openSettingsFor(permissions: readonly AnyPermission[]): Pr
   } catch (error) {
     reportMistake("package-failed", "Settings could not be opened.", error);
   }
-}
-
-async function widen(permission: AnyPermission): Promise<void> {
-  try {
-    if (await currentSystem().openWiderAccess(nameOf(permission))) return;
-    if ((await checkAll([permission])) !== "limited") return;
-  } catch (error) {
-    reportMistake("package-failed", `Asking for more of "${nameOf(permission)}" failed.`, error);
-  }
-  await openSettingsFor([permission]);
-}
-
-export async function requestMoreOf(permissions: readonly AnyPermission[]): Promise<void> {
-  for (const permission of permissions.filter((each) => statusOf([each]) === "limited")) {
-    const turn = takeTurn(() => {});
-    await turn.ready;
-    await new Promise<void>((resolve) => {
-      const watch = watchForeground(LONGEST_SILENCE_MS, () => {
-        turn.release();
-        if (Platform.OS === "android") resolve();
-      });
-      void widen(permission).then(() => {
-        watch.stop();
-        resolve();
-      });
-    });
-    turn.release();
-  }
-  await refreshStatuses();
 }
 
 export function checkPermission(

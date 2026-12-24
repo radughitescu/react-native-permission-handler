@@ -369,6 +369,19 @@ describe.each(PHONES)("on %s with %s", (os, source) => {
       expect(both.texts()[0]).toBe("Microphone access is off");
     });
 
+    it.each(["granted", "limited"] as const)(
+      "opens one dialog for photos and videos, which the system gives together: %s",
+      async (access) => {
+        phone.checkingMs = 5;
+        const media = openPermission(["photos", "videos"]);
+        const answer = await media.request();
+        await phone.answer(access);
+        expect(answer.value).toBe(true);
+        expect(phone.dialogs).toEqual(["photos"]);
+        expect(media.current.statuses).toEqual({ photos: access, videos: access });
+      },
+    );
+
     it("asks once for a permission that is listed twice", async () => {
       const twice = openPermission(["location", "backgroundLocation"]);
       const answer = await twice.request();
@@ -572,7 +585,7 @@ describe.each(ANDROIDS)("a refusal on %s with %s", (os, source) => {
     expect(camera.current.status).toBe("blocked");
 
     await camera.request();
-    expect(phone.dialogs).toHaveLength(2);
+    expect(phone.requests).toHaveLength(2);
     expect(camera.texts()).toEqual(BLOCKED_PROMPT.android);
   });
 
@@ -616,6 +629,57 @@ describe.each(ANDROIDS)("a refusal on %s with %s", (os, source) => {
     expect(phone.dialogs).toEqual(["camera", "camera"]);
     await phone.allow();
     expect(answer.value).toBe(true);
+  });
+
+  it("is not assumed, however often the user closes the dialog", async () => {
+    const camera = openPermission("camera");
+    for (const _ of ["first", "second", "third"]) {
+      const answer = await camera.request();
+      await phone.answer("closed");
+      expect(answer.value).toBe(false);
+      expect(camera.texts()).toEqual([]);
+      expect(camera.current.status).toBe("denied");
+    }
+    const answer = await camera.request();
+    await phone.allow();
+    expect(answer.value).toBe(true);
+    expect(phone.dialogs).toHaveLength(4);
+  });
+
+  it.each([
+    [900, 1],
+    [1_400, 2],
+    [1_900, 3],
+  ])(
+    "leads to Settings on a slow phone, too: an answer after %i ms, request %i",
+    async (refusingMs, count) => {
+      phone.set("camera", "refused");
+      phone.refusingMs = refusingMs;
+      const camera = openPermission("camera");
+      for (let request = 1; request <= count; request += 1) {
+        expect(camera.texts()).toEqual([]);
+        await camera.request();
+        await pass(3_000);
+        expect(phone.requests).toHaveLength(request);
+      }
+      expect(camera.texts()).toEqual(BLOCKED_PROMPT.android);
+    },
+  );
+
+  it("does not put the pre-prompt between two dialogs", async () => {
+    const both = openPermission(["camera", "microphone"], withPrePrompt);
+    await both.request();
+    await both.tap("Continue");
+    await phone.answer("closed");
+    await settle();
+
+    const answer = await both.request();
+    expect(phone.dialogs).toEqual(["camera", "camera"]);
+    await phone.allow();
+    expect(both.texts()).toEqual([]);
+    await phone.allow();
+    expect(answer.value).toBe(true);
+    expect(phone.dialogs).toEqual(["camera", "camera", "microphone"]);
   });
 
   it("from an earlier start of the app leads to Settings after the pre-prompt", async () => {

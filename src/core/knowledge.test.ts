@@ -7,6 +7,7 @@ import {
   afterCheck,
   afterReturn,
   conditionOf,
+  longestSilentAnswer,
   statusOf,
 } from "./knowledge";
 
@@ -14,7 +15,7 @@ const CERTAIN = true;
 const UNCERTAIN = false;
 
 const checked = (status: CheckedStatus, knowledge = NOTHING_KNOWN) => afterCheck(knowledge, status);
-const refused = (status: CheckedStatus, knowledge = NOTHING_KNOWN) =>
+const answered = (status: CheckedStatus, knowledge = NOTHING_KNOWN) =>
   afterAnswer(knowledge, status, true);
 const silent = (status: CheckedStatus, knowledge = NOTHING_KNOWN) =>
   afterAnswer(knowledge, status, false);
@@ -42,12 +43,12 @@ describe("where a check tells everything", () => {
   });
 
   it("the answer to a request counts like a check", () => {
-    expect(read(refused("blocked"), CERTAIN)).toEqual(["blocked", "blocked"]);
-    expect(read(refused("denied"), CERTAIN)).toEqual(["denied", "askable"]);
+    expect(read(answered("blocked"), CERTAIN)).toEqual(["blocked", "blocked"]);
+    expect(read(answered("denied"), CERTAIN)).toEqual(["denied", "askable"]);
   });
 
   it("the latest report wins", () => {
-    expect(read(checked("denied", refused("blocked")), CERTAIN)).toEqual(["denied", "askable"]);
+    expect(read(checked("denied", answered("blocked")), CERTAIN)).toEqual(["denied", "askable"]);
     expect(read(afterReturn(checked("blocked")), CERTAIN)).toEqual(["blocked", "blocked"]);
   });
 });
@@ -64,7 +65,7 @@ describe("where a check does not tell whether a dialog is left", () => {
   });
 
   it("a refused dialog can appear again", () => {
-    expect(read(refused("denied"), UNCERTAIN)).toEqual(["denied", "askable"]);
+    expect(read(answered("denied"), UNCERTAIN)).toEqual(["denied", "askable"]);
   });
 
   it("an answer without a dialog proves the block", () => {
@@ -72,12 +73,28 @@ describe("where a check does not tell whether a dialog is left", () => {
   });
 
   it("a block after the first dialog of the session is not certain, since the user may have only closed it", () => {
-    expect(read(refused("blocked"), UNCERTAIN)).toEqual(["denied", "doubtful"]);
+    expect(read(answered("blocked"), UNCERTAIN)).toEqual(["denied", "doubtful"]);
   });
 
   it("a block after a second refusal is certain", () => {
-    expect(read(refused("blocked", refused("denied")), UNCERTAIN)).toEqual(["blocked", "blocked"]);
-    expect(read(refused("blocked", refused("blocked")), UNCERTAIN)).toEqual(["blocked", "blocked"]);
+    expect(read(answered("blocked", answered("denied")), UNCERTAIN)).toEqual([
+      "blocked",
+      "blocked",
+    ]);
+  });
+
+  it("a block stays uncertain however often the user closes the dialog", () => {
+    const closedTwice = answered("blocked", answered("blocked"));
+    expect(read(closedTwice, UNCERTAIN)).toEqual(["denied", "doubtful"]);
+
+    const refusedOnce = answered("denied", closedTwice);
+    expect(read(refusedOnce, UNCERTAIN)).toEqual(["denied", "askable"]);
+    expect(read(answered("blocked", refusedOnce), UNCERTAIN)).toEqual(["blocked", "blocked"]);
+  });
+
+  it("a refusal from before a visit to Settings does not count", () => {
+    const back = afterReturn(answered("blocked", answered("denied")));
+    expect(read(answered("blocked", back), UNCERTAIN)).toEqual(["denied", "doubtful"]);
   });
 
   it("later checks do not hide a proven block", () => {
@@ -87,7 +104,7 @@ describe("where a check does not tell whether a dialog is left", () => {
   });
 
   it("later checks do not hide a doubt", () => {
-    expect(read(checked("denied", refused("blocked")), UNCERTAIN)).toEqual(["denied", "doubtful"]);
+    expect(read(checked("denied", answered("blocked")), UNCERTAIN)).toEqual(["denied", "doubtful"]);
   });
 
   it("a block is doubtful after the user was away, but still shown", () => {
@@ -98,22 +115,37 @@ describe("where a check does not tell whether a dialog is left", () => {
   });
 
   it("being away changes nothing without a block", () => {
-    expect(afterReturn(refused("denied"))).toEqual(refused("denied"));
+    expect(afterReturn(answered("denied"))).toEqual(answered("denied"));
   });
 
   it("a dialog that appears again ends the block", () => {
-    const again = refused("denied", afterReturn(silent("blocked")));
+    const again = answered("denied", afterReturn(silent("blocked")));
     expect(read(again, UNCERTAIN)).toEqual(["denied", "askable"]);
   });
 
   it("access forgets every refusal", () => {
     for (const granted of [
       checked("granted", silent("blocked")),
-      refused("limited", silent("blocked")),
+      answered("limited", silent("blocked")),
     ]) {
       const revoked = checked("denied", granted);
       expect(read(revoked, UNCERTAIN)).toEqual(["denied", "askable"]);
-      expect(read(refused("blocked", revoked), UNCERTAIN)).toEqual(["denied", "doubtful"]);
+      expect(read(answered("blocked", revoked), UNCERTAIN)).toEqual(["denied", "doubtful"]);
     }
+  });
+});
+
+describe("the longest time that an answer without a dialog takes", () => {
+  it("is a second", () => {
+    expect(longestSilentAnswer(NOTHING_KNOWN)).toBe(1_000);
+    expect(longestSilentAnswer(answered("denied"))).toBe(1_000);
+  });
+
+  it("grows as long as nobody can tell whether there was a dialog, as on a slow phone", () => {
+    const once = answered("blocked");
+    const twice = answered("blocked", once);
+    expect([once, twice].map(longestSilentAnswer)).toEqual([1_500, 2_000]);
+    expect(longestSilentAnswer(answered("denied", twice))).toBe(1_000);
+    expect(longestSilentAnswer(silent("blocked", twice))).toBe(1_000);
   });
 });

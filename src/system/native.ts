@@ -33,13 +33,18 @@ export function podfileEntry(nativeName: string): string {
   return PODFILE_ENTRIES.get(name) ?? words.join("");
 }
 
+function namesToCheck({ ask, partialUnless }: NativeRequest): string[] {
+  return partialUnless ? [...ask, partialUnless] : [...ask];
+}
+
 function combine(
-  { needed, partial }: NativeRequest,
+  { needed, partial, partialUnless }: NativeRequest,
   statuses: Record<string, CheckedStatus>,
 ): CheckedStatus {
+  const isGranted = (name: string | undefined) => name && statuses[name] === "granted";
   const status = combineStatuses(needed.map((name) => statuses[name] ?? "unavailable"));
   if (status === "granted" || status === "limited") return status;
-  if (partial && statuses[partial] === "granted") return "limited";
+  if (isGranted(partial) && !isGranted(partialUnless)) return "limited";
   return status === "unknown" ? "unavailable" : status;
 }
 
@@ -88,7 +93,7 @@ export function askNativePermissions(
     async check() {
       const status = isNotifications
         ? await readNotifications(() => rnp.checkNotifications())
-        : combine(plan, await rnp.checkMultiple([...plan.ask]));
+        : combine(plan, await rnp.checkMultiple(namesToCheck(plan)));
       return explain(await readAccuracy(status));
     },
     async request() {
@@ -105,7 +110,7 @@ export function askAndroid(plan: NativeRequest): NativeFunctions {
   return {
     async check() {
       const statuses: Record<string, CheckedStatus> = {};
-      for (const name of plan.ask) {
+      for (const name of namesToCheck(plan)) {
         statuses[name] = (await android.check(name)) ? "granted" : "denied";
       }
       return combine(plan, statuses);
