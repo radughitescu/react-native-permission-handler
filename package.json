@@ -20,7 +20,7 @@
     "testing"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node scripts/add-hover-texts.mjs",
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",

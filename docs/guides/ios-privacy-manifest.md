@@ -6,28 +6,25 @@ dialogs show. App Store Connect checks the second one, the privacy manifest
 
 ## Usage texts
 
-iOS shows a text of yours in every permission dialog except the one for notifications. Without the
-text, no dialog appears: the app crashes, or the permission counts as refused.
+iOS shows a text of yours in every permission dialog except the one for notifications. Without the text,
+no dialog appears: the app crashes, or the permission counts as refused.
 
-| Permission | Key in `Info.plist` | Option of the Expo config plugin |
-|------------|---------------------|----------------------------------|
-| Camera | `NSCameraUsageDescription` | `cameraPermission` of `expo-camera` or `expo-image-picker` |
-| Microphone | `NSMicrophoneUsageDescription` | `microphonePermission` of `expo-camera` or `expo-audio` |
-| Photos | `NSPhotoLibraryUsageDescription` | `photosPermission` of `expo-media-library` or `expo-image-picker` |
-| Photos, add only | `NSPhotoLibraryAddUsageDescription` | `savePhotosPermission` of `expo-media-library` |
-| Location | `NSLocationWhenInUseUsageDescription` | `locationWhenInUsePermission` of `expo-location` |
-| Background location | `NSLocationAlwaysAndWhenInUseUsageDescription`, in addition to the one above | `locationAlwaysAndWhenInUsePermission` of `expo-location` |
-| Contacts | `NSContactsUsageDescription` | `contactsPermission` of `expo-contacts` |
-| Calendar | `NSCalendarsFullAccessUsageDescription` | `calendarPermission` of `expo-calendar` |
-| Calendar, add only | `NSCalendarsWriteOnlyAccessUsageDescription` | `writeOnlyCalendarPermission` of `expo-calendar`, together with `writeOnlyAccess: true` |
-| Reminders | `NSRemindersFullAccessUsageDescription` | `remindersPermission` of `expo-calendar` |
-| Tracking | `NSUserTrackingUsageDescription` | `userTrackingPermission` of `expo-tracking-transparency` |
-| Motion | `NSMotionUsageDescription` | `motionPermission` of `expo-sensors` |
-| Bluetooth | `NSBluetoothAlwaysUsageDescription` | |
-| Speech recognition | `NSSpeechRecognitionUsageDescription` | `speechRecognitionPermission` of `expo-speech-recognition` |
-| Music library | `NSAppleMusicUsageDescription` | |
-| Face ID | `NSFaceIDUsageDescription` | `faceIDPermission` of `expo-local-authentication` |
-| Siri | `NSSiriUsageDescription` | |
+| Name | Key in `Info.plist` | Option of the Expo config plugin |
+|------|---------------------|----------------------------------|
+| `camera` | `NSCameraUsageDescription` | `cameraPermission` of `expo-camera` or `expo-image-picker` |
+| `microphone` | `NSMicrophoneUsageDescription` | `microphonePermission` of `expo-camera` or `expo-audio` |
+| `photos`, `videos` | `NSPhotoLibraryUsageDescription` | `photosPermission` of `expo-media-library` or `expo-image-picker` |
+| `photosAddOnly` | `NSPhotoLibraryAddUsageDescription` | `savePhotosPermission` of `expo-media-library` |
+| `contacts` | `NSContactsUsageDescription` | `contactsPermission` of `expo-contacts` |
+| `calendar` | `NSCalendarsFullAccessUsageDescription` | `calendarPermission` of `expo-calendar` |
+| `calendarWriteOnly` | `NSCalendarsWriteOnlyAccessUsageDescription` | `writeOnlyCalendarPermission` of `expo-calendar`, together with `writeOnlyAccess: true` |
+| `reminders` | `NSRemindersFullAccessUsageDescription` | `remindersPermission` of `expo-calendar` |
+| `location` | `NSLocationWhenInUseUsageDescription` | `locationWhenInUsePermission` of `expo-location` |
+| `backgroundLocation` | `NSLocationAlwaysAndWhenInUseUsageDescription`, in addition to the one for `location` | `locationAlwaysAndWhenInUsePermission` of `expo-location` |
+| `bluetooth` | `NSBluetoothAlwaysUsageDescription` | |
+| `motion` | `NSMotionUsageDescription` | `motionPermission` of `expo-sensors` |
+| `speechRecognition` | `NSSpeechRecognitionUsageDescription`, in addition to the one for `microphone` | `speechRecognitionPermission` of `expo-speech-recognition` |
+| `tracking` | `NSUserTrackingUsageDescription` | `userTrackingPermission` of `expo-tracking-transparency` |
 
 If your app still runs on iOS 16, also add `NSCalendarsUsageDescription` and
 `NSRemindersUsageDescription`. The plugin of `expo-calendar` does that for you.

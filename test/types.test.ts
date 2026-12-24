@@ -55,6 +55,8 @@ const BAD: ReadonlyArray<[code: string, message: RegExp]> = [
   [`usePermission("camera", { prePromt: {} });`, /prePromt/],
   [`usePermission("camera", { prePrompt: { title: "Calls" } });`, /'message' is missing/],
   [`usePermission("camera", { prePrompt: { title: 1, message: "" } });`, /'number'.*'string'/],
+  [`usePermission("camera", { prePrompt: { title: "", message: "", render: 5 } });`, /'number'/],
+  [`usePermission("camera", { prePrompt: { title: "", message: "", text: "" } });`, /'text'/],
   [`usePermission("camera", { prePrompt: true });`, /true/],
   [`const isGranted: boolean = checkPermission("camera");`, /Promise/],
   [`requestPermission("camera") === "granted";`, /no overlap/],

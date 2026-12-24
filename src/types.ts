@@ -65,11 +65,14 @@ export type NameOf<P extends AnyPermission> = P extends string
     ? Name
     : never;
 
-export interface PromptTexts {
-  title: string;
-  message: string;
+interface ButtonLabels {
   confirmLabel: string;
   dismissLabel: string;
+}
+
+export interface PromptTexts extends ButtonLabels {
+  title: string;
+  message: string;
 }
 
 export interface PromptProps extends PromptTexts {
@@ -82,12 +85,12 @@ export interface PromptOptions extends Partial<PromptTexts> {
   render?: (prompt: PromptProps) => ReactNode;
 }
 
-export interface PrePromptWithTexts extends PromptOptions {
+interface PrePromptWithTexts extends Partial<ButtonLabels> {
   title: string;
   message: string;
 }
 
-export interface PrePromptWithRender extends PromptOptions {
+interface PrePromptWithRender extends Partial<ButtonLabels> {
   render: (prompt: PromptProps) => ReactNode;
 }
 

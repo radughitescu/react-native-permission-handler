@@ -1,8 +1,7 @@
 # With and without this library
 
-The same QR scanner twice: first with the permission hook of `expo-camera`, then with
-`PermissionGate`. Both explain why the camera is needed, ask for it, and lead the user back through
-Settings after a refusal.
+The same QR scanner twice: first with the permission hook of `expo-camera`, then with `usePermission`.
+Both explain why the camera is needed, ask for it, and lead the user through Settings after a refusal.
 
 ## Without
 
@@ -68,30 +67,24 @@ export function QRScannerScreen() {
 ## With
 
 ```tsx
-import { useState } from "react";
-import { Button } from "react-native";
-import { PermissionGate } from "react-native-permission-handler";
+import { Button, View } from "react-native";
+import { usePermission } from "react-native-permission-handler";
 
 export function QRScannerScreen() {
-  const [isOpen, setIsOpen] = useState(false);
+  const camera = usePermission("camera", {
+    prePrompt: {
+      title: "Scan QR codes",
+      message: "The app uses the camera to read QR codes.",
+    },
+  });
 
-  if (!isOpen) return <Button title="Scan a QR code" onPress={() => setIsOpen(true)} />;
+  if (camera.isGranted) return <QRScanner />;
 
   return (
-    <PermissionGate
-      permission="camera"
-      prePrompt={{
-        title: "Scan QR codes",
-        message: "The app uses the camera to read QR codes.",
-      }}
-      blockedPrompt={{
-        title: "Camera is off",
-        message: "You can turn on camera access in Settings.",
-      }}
-      renderDenied={({ check }) => <Button title="Scan a QR code" onPress={check} />}
-    >
-      <QRScanner />
-    </PermissionGate>
+    <View>
+      <Button title="Scan a QR code" onPress={camera.request} />
+      {camera.prompt}
+    </View>
   );
 }
 ```
@@ -102,13 +95,15 @@ export function QRScannerScreen() {
   then sends the user to Settings, although the dialog can be shown again.
 - **Several components with the same permission.** Each one keeps its own status, so a grant in one
   screen does not reach the others.
-- **A request that never ends.** Some React Native versions can lose the answer on Android 16. See
-  [requests that never end](./recipes/android-normalization.md#requests-that-never-end).
-- **Limited photo and contacts access, precise or approximate location, and flows with several
-  permissions.** See the [recipes](./recipes/).
+- **A request that never ends.** Some React Native versions can
+  [lose the answer on Android 16](./guide/how-it-works.md#differences-between-the-systems).
+- **Prompts that fit the device.** Dark mode, landscape, large text, screen readers, and a text for
+  Settings that matches the system.
+- **Limited photo and contacts access, precise or approximate location, and several permissions in one
+  flow.** See the [recipes](./recipes/).
 
 ## When you don't need this library
 
-If your app asks for one permission, in one place, and the system dialog says enough, the hook of
-your Expo module does the job. You also need no permission when a system screen does the work, for
-example the photo picker of `expo-image-picker`.
+If your app asks for one permission, in one place, and the system dialog says enough, the hook of your
+Expo module does the job. You also need no permission when a system screen does the work, for example the
+photo picker of `expo-image-picker`.

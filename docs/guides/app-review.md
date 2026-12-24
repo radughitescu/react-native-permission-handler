@@ -1,7 +1,7 @@
 # Guide: permission requests and App Review
 
-Apple rejects apps whose permission screens steer people towards "Allow". This page lists what
-Apple and Google ask for, what the library does by default, and what is left for you to do.
+Apple rejects apps whose permission screens steer people towards "Allow". This page lists what Apple
+and Google ask for, what the library does by default, and what is left for you to do.
 
 **Important:** defaults that follow the guidelines lower the risk. They do not guarantee an
 approval, because reviewers look at your texts, your timing, and your whole app.
@@ -50,73 +50,41 @@ After a refusal, it gives the same advice as Apple:
 
 | Rule | iOS | Android |
 |------|-----|---------|
-| Buttons on the default pre-prompt | "Continue" only | "Continue" and "Not Now", and the back button closes it |
-| After a refusal in the system dialog | No prompt. The state is `blocked`. | No prompt. The state is `denied`, or `blocked` when Android will not ask again. |
-| When the user comes back to the feature | The blocked prompt offers Settings | The pre-prompt and the dialog again. When Android no longer shows the dialog, the blocked prompt, in some cases after the pre-prompt |
+| Buttons of the default pre-prompt | "Continue" only | "Continue" and "Not Now", and the back button closes it |
+| After a refusal in the system dialog | Nothing opens. `request()` resolves with `false`. | The same |
+| When the user comes back to the feature | The blocked prompt offers Settings. | The pre-prompt and the dialog appear again. After the second refusal, the blocked prompt offers Settings. |
 | Opening Settings | The public settings page of the app | The settings page of the app |
 
-"Comes back to the feature" means the next `check()` or `request()`: a tap on your button, or the
-next time a `PermissionGate` mounts.
+"Comes back to the feature" means the next `request()`: a tap on your button, or the next time that a
+`PermissionGate` mounts.
 
-**Gotcha:** when Android no longer shows the dialog, a request ends in `blocked` at once, and the
-library opens the blocked prompt, because otherwise nothing would happen after the tap. Android
-does not say whether a dialog appeared. The library goes by the time: an answer within one second
-did not come from a person.
+A development build also warns when the button of a pre-prompt says "Allow" on iOS.
 
 ## What is left for you
 
 1. **Ask in context.** Ask when the user starts to use the feature, not when the app starts.
-2. **Write neutral texts.** Say what the permission is for. Avoid "Allow", "Enable", and "Please"
-   in your own prompts, and offers or warnings that push people to agree.
-3. **Keep the app useful without access.** Guideline 5.1.1(iv) asks for alternatives, such as
-   typing an address instead of sharing the location. Use the `fallback` of `PermissionGate` for
-   that.
-4. **Write specific usage texts** in `Info.plist`. "The app uses the camera to read QR codes." tells
-   the user more than "Camera access is needed." See the
+2. **Write neutral texts.** Say what the permission is for. Avoid "Allow", "Enable", and "Please" in
+   your own prompts, and offers or warnings that push people to agree.
+3. **Keep the app useful without access.** Guideline 5.1.1(iv) asks for alternatives, such as typing an
+   address instead of sharing the location. Use the `fallback` of `PermissionGate` for that.
+4. **Write specific usage texts** in `Info.plist`. "The app uses the camera to read QR codes." tells the
+   user more than "Camera access is needed." See the
    [list of keys](./ios-privacy-manifest.md#usage-texts).
-5. **Be careful with tracking.** For the tracking alert, Apple also rejects incentives, screens
-   that look like the alert, and pictures of it.
-6. **Check whether you need the permission.** The system photo picker and contact picker need
+5. **Be careful with tracking.** Apple also rejects incentives, screens that look like the system
+   dialog, and pictures of it. See the [recipe](../recipes/tracking.md).
+6. **Check whether you need the permission.** The photo picker and the contact picker of the system need
    none, and Guideline 5.1.1(iii) prefers them.
 
-## If you change the defaults
+## If you change the prompts
 
-- **`cancelable: true`** adds "Not Now" to the pre-prompt on iOS. Do not use it for permissions that
-  protect data or resources, such as the camera or photos. Notifications are not among them.
-- **Your own pre-prompt** (`renderPrePrompt`, or your own screen for the `prePrompt` state) should
-  have one button on iOS as well:
-
-  ```tsx
-  import { Platform } from "react-native";
-
-  <PermissionGate
-    permission="camera"
-    prePrompt={{
-      title: "Scan QR codes",
-      message: "The app uses the camera to read QR codes.",
-    }}
-    blockedPrompt={{
-      title: "Camera is off",
-      message: "You can turn on camera access in Settings.",
-    }}
-    renderPrePrompt={({ config, onConfirm, onCancel }) => (
-      <Sheet title={config.title} text={config.message}>
-        <SheetButton title="Continue" onPress={onConfirm} />
-        {Platform.OS !== "ios" && <SheetButton title="Not now" onPress={onCancel} />}
-      </Sheet>
-    )}
-  >
-    <QRScanner />
-  </PermissionGate>
-  ```
-
-- **No pre-prompt at all** is fine for both stores when a tap already makes the reason clear. Call
-  `request()` from the button. See
-  [camera access from a button](../recipes/imperative-camera-access.md).
-- **Opening the blocked prompt yourself** right after a refusal, for example from `onBlock`,
-  brings back the behavior that Apple rejects.
+- **A pre-prompt of your own** needs a single button on iOS. Leave the button for `dismiss()` out there,
+  as in [this example](../guide/prompts.md#your-own-look).
+- **No pre-prompt at all** is fine for both stores when a tap already makes the reason clear, such as a
+  tap on "Scan ticket".
+- **A second question right after a refusal** is what Apple rejects. When `request()` resolves with
+  `false`, go on without the feature. Do not open an alert that asks to reconsider.
 
 ## See also
 
-- [`PermissionGate` and the default prompts](../api/permission-gate.md)
+- [Prompts](../guide/prompts.md)
 - [Usage texts and privacy manifest](./ios-privacy-manifest.md)

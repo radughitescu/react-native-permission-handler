@@ -33,13 +33,13 @@ export function resolvePrompt(
   { permissions, steps, os }: PromptContext,
 ): ResolvedPrompt | null {
   if (own === false) return null;
+  const options: PromptOptions = own ?? {};
   const app = typeof shared === "function" ? shared(permissions) : shared;
-  const texts = defaultTexts(kind, steps, os);
-  const prompt = merge(texts, app || {}, own ?? {});
+  const prompt = merge(defaultTexts(kind, steps, os), app || {}, options);
 
   if (kind === "prePrompt") {
     const hasTexts = prompt.title !== "" && prompt.message !== "";
-    return hasTexts || own?.render ? prompt : null;
+    return hasTexts || options.render ? prompt : null;
   }
   const hasSettings = os === "ios" || os === "android";
   const isUnwanted = app === false || !hasSettings || steps.every((step) => step === "tracking");
