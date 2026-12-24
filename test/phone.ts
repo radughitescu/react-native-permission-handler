@@ -11,6 +11,7 @@ type Os = "ios" | "android";
 const HUMAN_MS = 2_000;
 const SYSTEM_MS = 100;
 const NATIVE_PATIENCE_MS = 250;
+const MEDIA = /READ_MEDIA_(IMAGES|VIDEO)$/;
 
 const NATIVE_NAMES: Record<Os, Record<string, readonly string[]>> = {
   ios: {
@@ -68,7 +69,7 @@ export class Phone {
   #access = new Map<string, Access>();
   #refusals = new Map<string, number>();
   #isFlagged = new Set<string>();
-  #askedNatively = new Set<string>();
+  #askedMedia = new Set<string>();
   #dialog: { name: string; close: (choice: Choice) => void } | null = null;
   #picker: (() => void) | null = null;
   #lost: Array<() => void> = [];
@@ -97,6 +98,7 @@ export class Phone {
     this.#access.set(name, access);
     this.#refusals.set(name, refusals);
     if (access === "undetermined") this.#isFlagged.delete(name);
+    if (name === "photos") this.#askedMedia.clear();
   }
 
   async answer(choice: Choice, after = HUMAN_MS) {
@@ -248,8 +250,8 @@ export class Phone {
   }
 
   #isLeftOut(nativeName: string): boolean {
-    const isMedia = /READ_MEDIA_(IMAGES|VIDEO)/.test(nativeName);
-    return isMedia && this.#askedNatively.size > 0 && !this.#askedNatively.has(nativeName);
+    const isAsked = this.#askedMedia.size === 0 || this.#askedMedia.has(nativeName);
+    return MEDIA.test(nativeName) && !isAsked;
   }
 
   #nativeStatuses(nativeNames: readonly string[], isAnswer: boolean) {
@@ -279,7 +281,7 @@ export class Phone {
         return this.#nativeStatuses(names, false);
       },
       requestMultiple: async (names) => {
-        for (const nativeName of names) this.#askedNatively.add(nativeName);
+        for (const name of names.filter((each) => MEDIA.test(each))) this.#askedMedia.add(name);
         for (const name of new Set(names.map((nativeName) => this.#nameOf(nativeName)))) {
           await this.#ask(name);
         }

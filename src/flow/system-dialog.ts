@@ -10,6 +10,7 @@ import {
   hasAnswer,
   learnAnswer,
   longestSilentAnswerOf,
+  readStep,
   statusOfStep,
 } from "./statuses";
 
@@ -60,22 +61,16 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
       return dialogProof === "absence" && timeLeft > 0 && seesAbsence(timeLeft);
     };
 
-    const findAccess = async (): Promise<CheckedStatus | null> => {
-      await checkSteps([step]);
-      const status = statusOfStep(id);
-      return hasAccess(status) ? status : null;
-    };
-
     const handleSilence = async () => {
       closeDialog();
       onSilence();
       const wasAway = watch.wasAway();
       if (mayTakeLong || (wasAway && !isAndroid)) return;
 
-      const found = await findAccess();
-      if (found) return conclude(found, wasAway);
+      const status = await readStep(step);
+      if (status && hasAccess(status)) return conclude(status, wasAway);
       if (isAndroid) return conclude(wasAway ? "denied" : "blocked", wasAway);
-      if (statusOfStep(id) === "blocked") return conclude("blocked", false);
+      if (status === "blocked") return conclude("blocked", false);
       if (isOver) return;
       reportMistake(
         "no-answer-on-ios",
@@ -89,15 +84,17 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
       watch.stop();
       if (hasAccess(status)) return conclude(status, sawDialog);
       const appeared = sawDialog || (await seesLateDialog());
-      conclude((await findAccess()) ?? status, appeared);
+      const latest = await readStep(step);
+      conclude(latest && hasAccess(latest) ? latest : status, appeared);
     };
 
     const fail = async (error: unknown) => {
       reportMistake("package-failed", `Requesting "${name}" failed.`, error);
       watch.stop();
       const sawDialog = didDialogAppear();
-      const found = await findAccess();
-      if (found) conclude(found, sawDialog);
+      await checkSteps([step]);
+      const status = statusOfStep(id);
+      if (hasAccess(status)) conclude(status, sawDialog);
       else end(null);
     };
 

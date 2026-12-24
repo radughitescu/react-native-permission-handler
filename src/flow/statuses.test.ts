@@ -93,6 +93,11 @@ describe("a check that answers without a promise", () => {
     void checkSteps([{ ...createStep("camera"), check: () => "granted" }]);
     expect(statusOfStep("camera")).toBe("granted");
   });
+
+  it("may leave the status open", async () => {
+    await checkSteps([{ ...createStep("camera"), check: () => "unknown" }]);
+    expect(statusOfStep("camera")).toBe("unknown");
+  });
 });
 
 describe("a check that fails", () => {

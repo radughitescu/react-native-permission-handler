@@ -15,7 +15,13 @@ import {
   pauseBeforePrompt,
 } from "./prompt-slot";
 import { countRefusals, rememberRefusal, subscribeToRefusals, wereJustRefused } from "./refusals";
-import { checkSteps, conditionOfStep, statusOfStep, subscribeToStatuses } from "./statuses";
+import {
+  checkRelated,
+  checkSteps,
+  conditionOfStep,
+  statusOfStep,
+  subscribeToStatuses,
+} from "./statuses";
 import { askSystem, openRequestFor } from "./system-dialog";
 import { type Turn, takeTurn } from "./turns";
 
@@ -33,10 +39,6 @@ export interface Run {
   isAbandoned: () => boolean;
   nudge: () => void;
   leave: () => void;
-}
-
-function isRelated(step: SystemStep, other: SystemStep): boolean {
-  return other !== step && other.asksFor.some((name) => step.asksFor.includes(name));
 }
 
 export function startRun(context: RunContext): Run {
@@ -155,7 +157,7 @@ export function startRun(context: RunContext): Run {
     const { status, sawDialog } = result;
     if (sawDialog) needsPrePrompt = false;
     if (hasAccess(status)) {
-      await checkSteps(steps.filter((other) => isRelated(step, other)));
+      await checkRelated(step);
       return true;
     }
     return status === "blocked" && !sawDialog;

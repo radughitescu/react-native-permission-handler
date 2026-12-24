@@ -98,34 +98,44 @@ export function learnAnswer(step: SystemStep, answer: CheckedStatus, sawDialog: 
   learn(entry, knowledge);
 }
 
+function read(step: SystemStep, receive: (status: PermissionStatus | null) => void): void {
+  const end = (status: PermissionStatus | null) => {
+    watch.stop();
+    receive(status);
+  };
+  const fail = (error: unknown) => {
+    reportMistake("package-failed", `Checking "${step.name}" failed.`, error);
+    end(null);
+  };
+  const watch = watchForeground(LONGEST_SILENCE_MS, () =>
+    fail(new Error("The system did not answer.")),
+  );
+  const status = step.check();
+  if (typeof status === "string") end(status);
+  else status.then(end, fail);
+}
+
+export function readStep(step: SystemStep): Promise<PermissionStatus | null> {
+  return new Promise((resolve) => read(step, resolve));
+}
+
 function checkStep(step: SystemStep): Promise<void> {
   const entry = entryFor(step);
   const startedAt = nextMoment();
-
+  const learnStatus = (status: CheckedStatus) => {
+    if (startedAt <= entry.knownSince) return;
+    entry.knownSince = startedAt;
+    learn(entry, afterCheck(entry.knowledge, status));
+  };
+  const learnFailure = () => {
+    if (entry.knowledge.reported === null) learn(entry, afterCheck(entry.knowledge, "denied"));
+  };
   return new Promise((resolve) => {
-    const fail = (error: unknown) => {
-      reportMistake("package-failed", `Checking "${step.name}" failed.`, error);
-      if (entry.knowledge.reported === null) learn(entry, afterCheck(entry.knowledge, "denied"));
-      end();
-    };
-    const watch = watchForeground(LONGEST_SILENCE_MS, () =>
-      fail(new Error("The system did not answer.")),
-    );
-    const end = () => {
-      watch.stop();
+    read(step, (status) => {
+      if (status === null) learnFailure();
+      else if (status !== "unknown") learnStatus(status);
       resolve();
-    };
-    const receive = (status: CheckedStatus) => {
-      if (startedAt > entry.knownSince) {
-        entry.knownSince = startedAt;
-        learn(entry, afterCheck(entry.knowledge, status));
-      }
-      end();
-    };
-    const status = step.check();
-    if (status === "unknown") end();
-    else if (typeof status === "string") receive(status);
-    else status.then(receive, fail);
+    });
   });
 }
 
@@ -133,8 +143,17 @@ export async function checkSteps(steps: readonly SystemStep[]): Promise<void> {
   await Promise.all(steps.map(checkStep));
 }
 
+function knownSteps(): readonly SystemStep[] {
+  return [...entries.values()].map((entry) => entry.step);
+}
+
 export async function refreshStatuses(): Promise<void> {
-  await checkSteps([...entries.values()].map((entry) => entry.step));
+  await checkSteps(knownSteps());
+}
+
+export async function checkRelated({ id, asksFor }: SystemStep): Promise<void> {
+  const isRelated = (other: SystemStep) => other.asksFor.some((name) => asksFor.includes(name));
+  await checkSteps(knownSteps().filter((other) => other.id !== id && isRelated(other)));
 }
 
 export function subscribeToStatuses(listener: () => void): () => void {

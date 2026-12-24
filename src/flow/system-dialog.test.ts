@@ -17,7 +17,15 @@ vi.mock("react-native", async () => (await import("../../test/harness")).reactNa
 
 import { forgetWarnings } from "../system/warn-once";
 import { configurePermissions, resetConfig } from "./config";
-import { checkSteps, conditionOfStep, forgetStatuses, learnAnswer, statusOfStep } from "./statuses";
+import { countRefusals } from "./refusals";
+import {
+  checkSteps,
+  conditionOfStep,
+  forgetStatuses,
+  learnAnswer,
+  statusOfStep,
+  subscribeToStatuses,
+} from "./statuses";
 import { type DialogResult, askSystem, openRequestFor } from "./system-dialog";
 
 const LISTENER_FOR_RETURNS = 1;
@@ -88,6 +96,18 @@ describe("an answer without access", () => {
       expect(statusOfStep("camera")).toBe("granted");
     },
   );
+
+  it("becomes known together with the refusal", async () => {
+    const asked = askWithAnswer({ check: async () => "blocked" });
+    const refusalsBefore = countRefusals([asked.step]);
+    const seen: string[] = [];
+    const stop = subscribeToStatuses(() => {
+      seen.push(`${statusOfStep("camera")} ${countRefusals([asked.step]) - refusalsBefore}`);
+    });
+    await asked.reply("blocked");
+    stop();
+    expect(seen).toEqual(["blocked 1"]);
+  });
 
   it("counts when the fresh check fails", async () => {
     const asked = askWithAnswer({ check: vi.fn().mockRejectedValue(new Error("Broken")) });

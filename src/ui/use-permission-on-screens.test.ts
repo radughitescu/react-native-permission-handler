@@ -131,6 +131,19 @@ describe.each(["ios", "android"] as const)("a dialog on %s whose component is go
 });
 
 describe("two names of one permission", () => {
+  it("share the access that comes with a picker", async () => {
+    const types: string[] = [];
+    configurePermissions({ onEvent: ({ type }) => types.push(type) });
+    const photos = openPermission("photos");
+    const videos = openPermission("videos", withPrePrompt);
+    const answers = [await photos.request(), await videos.request()];
+    await phone.openPickerFor(1_000);
+    await phone.closePicker();
+    expect(answers.map((answer) => answer.value)).toEqual([true, true]);
+    expect(videos.current.status).toBe("limited");
+    expect(types).not.toContain("prePromptShown");
+  });
+
   it("share a refusal: photos and videos on iOS", async () => {
     const [photos, videos] = [openPermission("photos"), openPermission("videos", withPrePrompt)];
     const answers = [await photos.request(), await videos.request()];
@@ -811,6 +824,37 @@ describe("requestMore()", () => {
     expect(phone.settingsVisits).toBe(0);
   });
 
+  it.each([
+    ["ends a waiting request with a refusal", "refused", ["photos"], false],
+    ["lets a waiting request go on with access", "granted", ["photos", "camera"], "none"],
+  ] as const)("%s", async (_, choice, dialogs, result) => {
+    phone = new Phone("android", "react-native-permissions");
+    phone.set("photos", "limited");
+    const photos = openPermission("photos");
+    const both = openPermission(["photos", "camera"]);
+    await settle();
+    act(() => void photos.current.requestMore());
+    await settle();
+    const answer = await both.request();
+    await phone.answer(choice);
+    await settle();
+    expect(phone.dialogs).toEqual(dialogs);
+    expect(answer.value).toBe(result);
+  });
+
+  it("opens nothing else after a refusal", async () => {
+    phone = new Phone("android", "react-native-permissions");
+    phone.set("photos", "limited");
+    phone.set("location", "limited");
+    const both = openPermission(["photos", "location"]);
+    await settle();
+    act(() => void both.current.requestMore());
+    await phone.refuse();
+    expect(phone.dialogs).toEqual(["photos"]);
+    expect(phone.openDialog).toBeNull();
+    expect(phone.settingsVisits).toBe(0);
+  });
+
   it("asks for each permission of a list that can give more", async () => {
     phone.set("photos", "limited");
     phone.set("contacts", "limited");
@@ -869,6 +913,7 @@ describe("requestMore()", () => {
     phone.set("location", "limited");
     const location = openPermission("location");
     await settle();
+    const listenersBefore = countAppStateListeners();
     phone.isSilent = true;
     let isDone = false;
     act(() => {
@@ -881,6 +926,7 @@ describe("requestMore()", () => {
     await pass(500);
     expect(isDone).toBe(true);
     expect(phone.settingsVisits).toBe(0);
+    expect(countAppStateListeners()).toBe(listenersBefore);
   });
 
   it.each([
