@@ -75,10 +75,15 @@ export function wasRefused(id: string): boolean {
   return entries.get(id)?.knowledge.wasRefused === true;
 }
 
-export function learnAnswer(step: SystemStep, status: CheckedStatus, sawDialog: boolean): void {
+export function learnAnswer(step: SystemStep, answer: CheckedStatus, sawDialog: boolean): void {
   const entry = entryFor(step);
+  const knowledge = afterAnswer(entry.knowledge, answer, sawDialog);
+  if (sawDialog) {
+    const status = statusOf(knowledge, isCheckCertain(step));
+    emit({ type: "dialogAnswered", permissions: [step.name], status });
+  }
   entry.knownSince = nextMoment();
-  learn(entry, afterAnswer(entry.knowledge, status, sawDialog));
+  learn(entry, knowledge);
 }
 
 function checkStep(step: SystemStep): Promise<void> {

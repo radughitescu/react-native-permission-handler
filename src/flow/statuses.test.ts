@@ -308,8 +308,8 @@ describe("the event statusChanged", () => {
 
   it("uses the name that the app gave its own permission", () => {
     const health = createStep("own:health");
-    learnAnswer(health, "denied", true);
-    learnAnswer(health, "granted", true);
+    learnAnswer(health, "denied", false);
+    learnAnswer(health, "granted", false);
     expect(events).toEqual([{ type: "statusChanged", permissions: ["health"], status: "granted" }]);
   });
 
@@ -323,8 +323,8 @@ describe("the event statusChanged", () => {
     });
     const camera = createStep("camera");
 
-    learnAnswer(camera, "denied", true);
-    learnAnswer(camera, "granted", true);
+    learnAnswer(camera, "denied", false);
+    learnAnswer(camera, "granted", false);
     expect(statusOfStep("camera")).toBe("granted");
 
     await new Promise((resolve) => setImmediate(resolve));

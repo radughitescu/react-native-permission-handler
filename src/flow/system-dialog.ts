@@ -7,7 +7,6 @@ import {
 import type { SystemAnswer, SystemStep } from "../system/system";
 import { giveHint, reportMistake } from "../system/warn-once";
 import type { CheckedStatus } from "../types";
-import { emit } from "./config";
 import { seesAbsence, watchForeground, whenActive } from "./foreground";
 import { checkSteps, learnAnswer, statusOfStep, wasRefused } from "./statuses";
 
@@ -40,8 +39,7 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
 
     const conclude = (status: CheckedStatus, sawDialog: boolean) => {
       if (isOver) return;
-      if (sawDialog) emit({ type: "dialogAnswered", permissions: [name], status });
-      else if (status === "blocked") explainMissingDialog(step);
+      if (status === "blocked" && !sawDialog) explainMissingDialog(step);
       learnAnswer(step, status, sawDialog);
       end({ status, sawDialog });
     };

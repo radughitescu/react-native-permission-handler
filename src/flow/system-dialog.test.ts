@@ -427,6 +427,19 @@ describe("the event dialogAnswered", () => {
     },
   );
 
+  it("says denied on Android until no dialog can appear any more", async () => {
+    useAndroid();
+    const seen: string[] = [];
+    for (const _ of ["closed", "refused"]) {
+      const asked = askWithAnswer({ dialogProof: "time" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      await asked.reply("blocked");
+      seen.push(statusOfStep("camera"));
+    }
+    expect(seen).toEqual(["denied", "blocked"]);
+    expect(events.map((event) => event.status)).toEqual(seen);
+  });
+
   it("comes with the status that a fresh check finds", async () => {
     const asked = askWithAnswer({ check: async () => "granted" });
     await asked.reply("denied");
