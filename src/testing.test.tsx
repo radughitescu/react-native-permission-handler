@@ -200,6 +200,15 @@ describe("mockPermissions", () => {
     },
   );
 
+  it("goes by the answer for the first name in a list of photos and videos", async () => {
+    const permissions = mockPermissions();
+    permissions.setAnswer("photos", "blocked");
+    permissions.setAnswer("videos", "limited");
+    expect(await requestPermission(["videos", "photos"])).toBe(true);
+    expect(permissions.dialogs).toEqual(["videos"]);
+    expect(await checkPermission(["videos", "photos"])).toBe("limited");
+  });
+
   it.each(["ios", "android"])("opens one picker for photos and videos, as %s does", async (os) => {
     reactNative.Platform.OS = os;
     const permissions = mockPermissions({ photos: "limited", videos: "limited" });

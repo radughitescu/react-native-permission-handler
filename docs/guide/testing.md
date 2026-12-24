@@ -128,6 +128,9 @@ next request opens the dialog.
 | `dialogs` | `readonly string[]` | The names of the system dialogs and pickers that have appeared, in their order. |
 | `settingsVisits` | `number` | How often the app has opened Settings. |
 
+`photos` and `videos` share one dialog, as on a device. In a list with both, the answer for the first
+name counts.
+
 For [permissions of your own](../api/permissions.md#permissions-of-your-own), pass their names as a type:
 
 ```ts
