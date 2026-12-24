@@ -20,6 +20,12 @@ export interface PermissionMock<OwnName extends string = never> {
   setStatus: (name: PermissionName | OwnName, status: PermissionStatus) => Promise<void>;
 }
 
+const MEDIA: readonly string[] = ["photos", "videos"];
+
+function namesWithOneDialog(name: string): readonly string[] {
+  return MEDIA.includes(name) ? MEDIA : [name];
+}
+
 async function updateScreens(): Promise<void> {
   const act: unknown = Reflect.get(React, "act");
   const isTested = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT") === true;
@@ -45,17 +51,23 @@ export function mockPermissions<OwnName extends string = never>(
     }
   };
 
+  const openDialog = (name: string, status: PermissionStatus) => {
+    dialogs.push(name);
+    for (const each of namesWithOneDialog(name)) {
+      if (each === name || hasAccess(status) || !hasAccess(read(each))) write(each, status);
+    }
+  };
+
   const createStep = (id: string, name: string): SystemStep => ({
     id,
     name,
     dialogProof: "status",
-    asksFor: [id],
+    asksFor: namesWithOneDialog(id),
     manifestNames: [],
     check: () => read(name),
     async request() {
-      dialogs.push(name);
       const status = answers.get(name) ?? "granted";
-      write(name, status);
+      openDialog(name, status);
       return { status, sawDialog: true };
     },
   });
@@ -75,8 +87,7 @@ export function mockPermissions<OwnName extends string = never>(
     },
     async openWiderAccess(name) {
       if (!canWiden(name)) return false;
-      dialogs.push(name);
-      write(name, answers.get(name) ?? read(name));
+      openDialog(name, answers.get(name) ?? read(name));
       return true;
     },
   });

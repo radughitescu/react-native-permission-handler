@@ -188,6 +188,40 @@ describe("mockPermissions", () => {
     expect(permissions.settingsVisits).toBe(0);
   });
 
+  it.each(["ios", "android"])(
+    "asks for photos and videos in one dialog, as %s does",
+    async (os) => {
+      reactNative.Platform.OS = os;
+      const permissions = mockPermissions();
+      permissions.setAnswer("photos", "limited");
+      expect(await requestPermission(["photos", "videos"])).toBe(true);
+      expect(permissions.dialogs).toEqual(["photos"]);
+      expect(await checkPermission("videos")).toBe("limited");
+    },
+  );
+
+  it.each(["ios", "android"])("opens one picker for photos and videos, as %s does", async (os) => {
+    reactNative.Platform.OS = os;
+    const permissions = mockPermissions({ photos: "limited", videos: "limited" });
+    permissions.setAnswer("photos", "granted");
+    const root = render(
+      <PermissionGate permission={["photos", "videos"]} fallback={null}>
+        {({ status, requestMore }) => <Text onPress={requestMore}>{status}</Text>}
+      </PermissionGate>,
+    );
+    const text = () => root.root.findAll((node) => String(node.type) === "Text")[0];
+    await act(async () => text()?.props.onPress());
+    expect(permissions).toMatchObject({ dialogs: ["photos"], settingsVisits: 0 });
+    expect(text()?.children).toEqual(["granted"]);
+  });
+
+  it("keeps the access to photos when a test refuses the videos", async () => {
+    const permissions = mockPermissions({ photos: "granted" });
+    permissions.setAnswer("videos", "blocked");
+    expect(await requestPermission("videos")).toBe(false);
+    expect(await checkPermission("photos")).toBe("granted");
+  });
+
   it("goes to Settings for more access where no dialog gives it", async () => {
     const health: CustomPermission = { name: "health", check: vi.fn(), request: vi.fn() };
     const permissions = mockPermissions<"health">({ health: "limited" });
