@@ -1,70 +1,45 @@
-import { Text, TouchableOpacity, View } from "react-native";
-import { PermissionGate } from "react-native-permission-handler";
-import { styles } from "./shared";
+import { Text } from "react-native";
+import { PermissionGate, usePermission } from "react-native-permission-handler";
+import { Card, LinkButton, Placeholder, PrimaryButton, Statuses } from "./shared";
 
-export default function LocationDemo() {
+export function LocationDemo() {
   return (
-    <View style={styles.demoCard}>
-      <Text style={styles.demoTitle}>Background location</Text>
-      <Text style={styles.demoSubtitle}>Asks for background location when the map is visible</Text>
-
+    <Card title="Location" description="Asks for the location when the map opens">
       <PermissionGate
-        permission="locationForeground"
-        prePrompt={{ title: "Your route", message: "Your location draws the route of your run." }}
-        blockedPrompt={{
-          title: "Location is off",
-          message: "You can turn on location access in Settings.",
+        permission="location"
+        prePrompt={{
+          title: "Your route",
+          message: "Your location draws the route of your run.",
         }}
-        renderDenied={({ check }) => (
-          <TouchableOpacity style={styles.outlineBtn} onPress={check}>
-            <Text style={styles.outlineBtnText}>Show my route</Text>
-          </TouchableOpacity>
-        )}
+        fallback={({ request }) => <PrimaryButton title="Show my route" onPress={request} />}
       >
-        <View style={styles.grantedBox}>
-          <Text style={styles.grantedText}>The map goes here.</Text>
-        </View>
-        <BackgroundCard />
+        {({ status, requestMore }) => (
+          <>
+            <Placeholder text="The map goes here." />
+            {status === "limited" && (
+              <LinkButton title="Use the precise location" onPress={requestMore} />
+            )}
+            <BackgroundCard />
+          </>
+        )}
       </PermissionGate>
-    </View>
+    </Card>
   );
 }
 
 function BackgroundCard() {
+  const background = usePermission("backgroundLocation");
+
+  if (background.isGranted) return <Text>Your run is recorded with the screen off.</Text>;
+
   return (
-    <PermissionGate
-      permission="locationBackground"
-      prePrompt={{
-        title: "Record with the screen off",
-        message:
-          "The app collects location data to record your run, even when the app is closed or not in use.",
-      }}
-      blockedPrompt={{
-        title: "Recording stops when the screen is off",
-        message: "You can allow location access all the time in Settings.",
-      }}
-      renderPrePrompt={({ config, onConfirm }) => (
-        <View style={styles.activePrompt}>
-          <Text style={styles.activePromptTitle}>{config.title}</Text>
-          <Text style={styles.activePromptText}>{config.message}</Text>
-          <TouchableOpacity style={styles.primaryBtn} onPress={onConfirm}>
-            <Text style={styles.primaryBtnText}>Continue</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-      renderBlockedPrompt={({ config, onOpenSettings }) => (
-        <View style={styles.activePrompt}>
-          <Text style={styles.activePromptTitle}>{config.title}</Text>
-          <Text style={styles.activePromptText}>{config.message}</Text>
-          <TouchableOpacity style={styles.primaryBtn} onPress={onOpenSettings}>
-            <Text style={styles.primaryBtnText}>Open Settings</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-    >
-      <View style={styles.grantedBox}>
-        <Text style={styles.grantedText}>Your run is recorded with the screen off.</Text>
-      </View>
-    </PermissionGate>
+    <>
+      <Statuses of={background.statuses} />
+      <Text>
+        This app collects location data to record your run even when the app is closed or not in use.
+      </Text>
+      <PrimaryButton title="Record with the screen off" onPress={background.request} />
+      {background.prompt}
+    </>
   );
 }

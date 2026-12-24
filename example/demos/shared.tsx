@@ -1,91 +1,85 @@
-import { StyleSheet, Text, View } from "react-native";
-import type { PermissionHandlerResult } from "react-native-permission-handler";
+import type { ReactNode } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import type { PermissionStatus } from "react-native-permission-handler";
 
-export function HandlerStatus({ handler }: { handler: PermissionHandlerResult }) {
+interface CardProps {
+  title: string;
+  description: string;
+  children: ReactNode;
+}
+
+export function Card({ title, description, children }: CardProps) {
   return (
-    <View>
-      <View style={styles.statusRow}>
-        <Text style={styles.label}>state</Text>
-        <Text style={styles.value}>{handler.state}</Text>
-      </View>
-      <View style={styles.statusRow}>
-        <Text style={styles.label}>nativeStatus</Text>
-        <Text style={styles.value}>{handler.nativeStatus ?? "null"}</Text>
-      </View>
-      <View style={styles.flags}>
-        <Flag label="isGranted" active={handler.isGranted} />
-        <Flag label="isDenied" active={handler.isDenied} />
-        <Flag label="isBlocked" active={handler.isBlocked} />
-        <Flag label="isChecking" active={handler.isChecking} />
-        <Flag label="isUnavailable" active={handler.isUnavailable} />
-      </View>
+    <View style={styles.card}>
+      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.description}>{description}</Text>
+      {children}
     </View>
   );
 }
 
-function Flag({ label, active }: { label: string; active: boolean }) {
+export function Statuses({ of }: { of: Readonly<Record<string, PermissionStatus>> }) {
+  return Object.entries(of).map(([name, status]) => (
+    <View key={name} style={styles.row}>
+      <Text style={styles.name}>{name}</Text>
+      <Text style={styles.status}>{status}</Text>
+    </View>
+  ));
+}
+
+export function Placeholder({ text }: { text: string }) {
   return (
-    <View style={[styles.flag, active && styles.flagActive]}>
-      <Text style={[styles.flagText, active && styles.flagTextActive]}>{label}</Text>
+    <View style={styles.placeholder}>
+      <Text style={styles.placeholderText}>{text}</Text>
     </View>
   );
 }
 
-export const styles = StyleSheet.create({
-  demoCard: {
+export function PrimaryButton({ title, onPress }: { title: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={onPress}>
+      <Text style={styles.primaryText}>{title}</Text>
+    </TouchableOpacity>
+  );
+}
+
+export function LinkButton({ title, onPress }: { title: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity accessibilityRole="button" style={styles.link} onPress={onPress}>
+      <Text style={styles.linkText}>{title}</Text>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
     backgroundColor: "#fff",
     borderRadius: 14,
     padding: 20,
     borderWidth: 1,
     borderColor: "#e0e0e0",
   },
-  demoTitle: { fontSize: 18, fontWeight: "700", marginBottom: 2 },
-  demoSubtitle: { fontSize: 13, color: "#888", marginBottom: 16 },
-  statusRow: {
+  title: { fontSize: 18, fontWeight: "700", marginBottom: 2 },
+  description: { fontSize: 13, color: "#666", marginBottom: 16 },
+  row: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#eee",
+    borderBottomColor: "#ddd",
   },
-  label: { fontSize: 14, color: "#555" },
-  value: { fontSize: 14, fontWeight: "600", color: "#333" },
-  flags: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12, marginBottom: 16 },
-  flag: { backgroundColor: "#f0f0f0", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
-  flagActive: { backgroundColor: "#007AFF" },
-  flagText: { fontSize: 12, color: "#888" },
-  flagTextActive: { color: "#fff", fontWeight: "600" },
-  actions: { gap: 8 },
-  primaryBtn: {
-    backgroundColor: "#007AFF",
+  name: { fontSize: 14, color: "#555" },
+  status: { fontSize: 14, fontWeight: "600", color: "#333" },
+  placeholder: { backgroundColor: "#E8F9EE", borderRadius: 10, padding: 16, marginTop: 12 },
+  placeholderText: { color: "#1B7A3D", fontSize: 14, textAlign: "center" },
+  primary: {
+    backgroundColor: "#0057b8",
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
-    marginTop: 8,
-  },
-  primaryBtnText: { color: "#fff", fontSize: 16, fontWeight: "600" },
-  secondaryBtn: { alignItems: "center", paddingVertical: 10 },
-  secondaryBtnText: { color: "#007AFF", fontSize: 15 },
-  outlineBtn: {
-    borderWidth: 1,
-    borderColor: "#007AFF",
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  outlineBtnText: { color: "#007AFF", fontSize: 16, fontWeight: "600" },
-  grantedBox: { backgroundColor: "#E8F9EE", borderRadius: 10, padding: 16, marginTop: 12 },
-  grantedText: { color: "#1B7A3D", fontSize: 14, textAlign: "center" },
-  limitedBox: { backgroundColor: "#FFF8E1", borderRadius: 10, padding: 16, marginTop: 12 },
-  limitedText: { color: "#8D6E00", fontSize: 14, textAlign: "center" },
-  activePrompt: {
-    backgroundColor: "#F5F5F5",
-    borderRadius: 10,
-    padding: 16,
     marginTop: 12,
   },
-  activePromptTitle: { fontSize: 15, fontWeight: "600", marginBottom: 8, textAlign: "center" },
-  activePromptText: { fontSize: 14, color: "#555", textAlign: "center" },
-  fallback: { fontSize: 14, color: "#999", textAlign: "center", padding: 20 },
+  primaryText: { color: "#fff", fontSize: 16, fontWeight: "600" },
+  link: { alignItems: "center", paddingVertical: 14 },
+  linkText: { color: "#0057b8", fontSize: 15 },
 });
