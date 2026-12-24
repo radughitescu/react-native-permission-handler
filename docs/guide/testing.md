@@ -144,8 +144,8 @@ check has finished.
 - **The app keeps running.** iOS ends an app when the user changes most of its permissions in Settings.
   `setStatus` changes the status of a screen that stays open. For the start after that, call
   `mockPermissions({ camera: "granted" })` and render the screen.
-- **Nobody has to be quick.** On a device, a `request()` within half a second after a refusal resolves
-  with `false`. In a test, it starts again.
+- **There is no pause after a refusal.** On a device, a `request()` within half a second after a refusal
+  resolves with `false`. In a test, it starts again.
 - **`check` and `request` of a permission of your own do not run.** Test these two functions on their
   own.
 
