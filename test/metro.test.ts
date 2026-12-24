@@ -58,14 +58,15 @@ function createApp(entry: string, packages: Record<string, string>): string {
   return app;
 }
 
-const checkWith = (create: string, module: string, permission: string) => `
-  const { ${create} } = require("${module}");
-  global.result = Promise.resolve().then(() => ${create}().check("${permission}"));
-`;
+const checkOf = (permission: string) =>
+  `global.result = require("${manifest.name}").checkPermission("${permission}");`;
 
 const ALLOWED = `const answer = async () => ({ status: "granted", canAskAgain: true });
   exports.getPermissionsAsync = answer;
   exports.requestPermissionsAsync = answer;`;
+
+const NATIVE_PERMISSIONS = `exports.checkMultiple = async (names) =>
+  Object.fromEntries(names.map((name) => [name, "limited"]));`;
 
 describe.each([true, false])("in a Metro bundle, with inlineRequires: %s", (inlineRequires) => {
   async function runApp(entry: string, packages: Record<string, string> = {}) {
@@ -91,6 +92,8 @@ describe.each([true, false])("in a Metro bundle, with inlineRequires: %s", (inli
     const fatalErrors: string[] = [];
     const context: Record<string, unknown> = {
       console,
+      setTimeout,
+      clearTimeout,
       process: { env: { NODE_ENV: "production" } },
       ErrorUtils: { reportFatalError: (error: Error) => fatalErrors.push(error.message) },
     };
@@ -104,31 +107,41 @@ describe.each([true, false])("in a Metro bundle, with inlineRequires: %s", (inli
 
   it("loads without any permission package", async () => {
     const names = await runApp(`global.result = Object.keys(require("${manifest.name}"));`);
-    expect(names).toEqual(expect.arrayContaining(["PermissionGate", "usePermissionHandler"]));
+    expect(names).toEqual([
+      "PermissionGate",
+      "checkPermission",
+      "configurePermissions",
+      "requestPermission",
+      "usePermission",
+    ]);
   });
 
   it("finds the Expo module that is installed", async () => {
-    const entry = checkWith("createExpoEngine", `${manifest.name}/expo`, "contacts");
-    expect(await runApp(entry, { "expo-contacts": ALLOWED })).toBe("granted");
+    expect(await runApp(checkOf("contacts"), { "expo-contacts": ALLOWED })).toBe("granted");
+  });
+
+  it("finds react-native-permissions", async () => {
+    const packages = { "react-native-permissions": NATIVE_PERMISSIONS };
+    expect(await runApp(checkOf("contacts"), packages)).toBe("limited");
   });
 
   it("reports a permission without an installed module as unavailable", async () => {
-    const entry = checkWith("createExpoEngine", `${manifest.name}/expo`, "contacts");
-    expect(await runApp(entry)).toBe("unavailable");
+    expect(await runApp(checkOf("contacts"))).toBe("unavailable");
   });
 
-  it("reports a module without its native part as unavailable", async () => {
-    const entry = checkWith("createExpoEngine", `${manifest.name}/expo`, "calendar");
-    expect(await runApp(entry, { "expo-calendar": WITHOUT_NATIVE_PART })).toBe("unavailable");
-  });
-
-  it("uses Expo for notifications when react-native-permissions has no native part", async () => {
-    const autoEngine = `./node_modules/${manifest.name}/dist/engines/auto`;
+  it("skips modules without their native part", async () => {
     const packages = {
+      "expo-calendar": WITHOUT_NATIVE_PART,
       "react-native-permissions": WITHOUT_NATIVE_PART,
-      "expo-notifications": ALLOWED,
     };
-    const entry = checkWith("createAutoEngine", autoEngine, "notifications");
-    expect(await runApp(entry, packages)).toBe("granted");
+    expect(await runApp(checkOf("calendar"), packages)).toBe("unavailable");
+    const next = { ...packages, "react-native-permissions": NATIVE_PERMISSIONS };
+    expect(await runApp(checkOf("calendar"), next)).toBe("limited");
+  });
+
+  it("shares its state with the entry point for tests", async () => {
+    const entry = `require("${manifest.name}/testing").mockPermissions({ camera: "granted" });
+      ${checkOf("camera")}`;
+    expect(await runApp(entry)).toBe("granted");
   });
 });

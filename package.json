@@ -1,7 +1,8 @@
 {
   "name": "react-native-permission-handler",
-  "version": "0.10.0",
-  "description": "Permission flows for React Native and Expo: a pre-prompt before the system dialog, a way back through Settings, and a fresh status when the user returns. The defaults follow Apple's and Google's guidance.",
+  "version": "0.11.0",
+  "description": "Ask for permissions in React Native and Expo with one call. The explanation, the system dialog, and the way through Settings are included.",
+  "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -9,33 +10,18 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./expo": {
-      "types": "./dist/engines/expo.d.ts",
-      "default": "./dist/engines/expo.js"
-    },
-    "./rnp": {
-      "types": "./dist/engines/rnp.d.ts",
-      "default": "./dist/engines/rnp.js"
-    },
-    "./noop": {
-      "types": "./dist/engines/noop.d.ts",
-      "default": "./dist/engines/noop.js"
-    },
     "./testing": {
-      "types": "./dist/engines/testing.d.ts",
-      "default": "./dist/engines/testing.js"
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "expo",
-    "noop",
-    "rnp",
     "testing"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node scripts/add-hover-texts.mjs",
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -80,17 +66,15 @@
   "peerDependencies": {
     "expo-audio": "*",
     "expo-av": "*",
-    "expo-brightness": "*",
     "expo-calendar": "*",
     "expo-camera": "*",
-    "expo-cellular": "*",
     "expo-contacts": "*",
     "expo-image-picker": "*",
     "expo-location": "*",
     "expo-media-library": "*",
     "expo-notifications": "*",
-    "expo-screen-capture": "*",
     "expo-sensors": "*",
+    "expo-speech-recognition": "*",
     "expo-tracking-transparency": "*",
     "react": ">=18.0.0",
     "react-native": ">=0.76.0",
@@ -103,16 +87,10 @@
     "expo-av": {
       "optional": true
     },
-    "expo-brightness": {
-      "optional": true
-    },
     "expo-calendar": {
       "optional": true
     },
     "expo-camera": {
-      "optional": true
-    },
-    "expo-cellular": {
       "optional": true
     },
     "expo-contacts": {
@@ -130,10 +108,10 @@
     "expo-notifications": {
       "optional": true
     },
-    "expo-screen-capture": {
+    "expo-sensors": {
       "optional": true
     },
-    "expo-sensors": {
+    "expo-speech-recognition": {
       "optional": true
     },
     "expo-tracking-transparency": {
@@ -146,6 +124,7 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
     "@types/react": "^18.0.0",
+    "@types/react-test-renderer": "^18.3.2",
     "react": "^18.0.0",
     "react-native": "^0.76.0",
     "react-native-permissions": "^5.6.1",

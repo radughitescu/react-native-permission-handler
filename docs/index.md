@@ -2,27 +2,38 @@
 layout: home
 hero:
   name: react-native-permission-handler
-  text: Permission flows for React Native and Expo
-  tagline: An explanation before the system dialog, a way back through Settings, and a fresh status when the user returns.
+  text: Ask for permissions the right way
+  tagline: For React Native and Expo. Call request() and get true or false. The explanation, the system dialog, and the way through Settings are included.
+  image:
+    src: /prompt.png
+    alt: A card over an app with the title "Scan your ticket", one sentence, and the button "Continue"
   actions:
     - theme: brand
       text: Get Started
       link: /guide/getting-started
     - theme: alt
-      text: View on GitHub
+      text: Recipes
+      link: /recipes/
+    - theme: alt
+      text: GitHub
       link: https://github.com/radughitescu/react-native-permission-handler
 features:
-  - title: Expo without setup
-    details: Finds the Expo modules that you installed. Works with react-native-permissions and with your own backend too.
+  - title: One call
+    details: Await request() in the handler of a button. It resolves with true when the app has access.
+    link: /api/use-permission
+  - title: Prompts included
+    details: An explanation before the dialog, and a prompt that offers Settings when no dialog can appear. In your colors, or as your own components.
+    link: /guide/prompts
   - title: Follows the store guidelines
-    details: One button before the iOS dialog, a way out on Android, and no second prompt after a refusal.
+    details: One button before the iOS dialog, a way out on Android, and no second question after a refusal.
     link: /guides/app-review
-  - title: A way back through Settings
-    details: Offers Settings when only Settings can help, and checks the status when the user returns.
-  - title: One status everywhere
-    details: Components that use the same permission agree on its status, and only one system dialog opens at a time.
-  - title: Limited access
-    details: Tells limited photo and contacts access apart from full access, and opens the picker in which the user changes the selection.
-  - title: Small and testable
-    details: No native code and no runtime dependencies. A testing engine replaces native mocks.
+  - title: One name for all platforms
+    details: The name "bluetooth" asks for the right permissions on iOS and on each Android version. Finds the Expo modules or react-native-permissions by itself.
+    link: /api/permissions
+  - title: Always up to date
+    details: Components share the status, and it is read again when the user returns from Settings.
+    link: /guide/how-it-works
+  - title: Easy to test
+    details: mockPermissions() stands in for the dialogs and for Settings. No native mocks.
+    link: /guide/testing
 ---

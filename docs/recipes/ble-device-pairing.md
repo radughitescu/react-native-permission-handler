@@ -1,72 +1,81 @@
 # Recipe: Bluetooth device pairing
 
-**Problem.** Pairing a Bluetooth device takes different permissions on every platform. Android 12
-and later want two, older Android versions want location, and iOS has one of its own.
+**Problem.** Pairing a Bluetooth device takes different permissions on every platform. Android 12 and
+later want two, older Android versions want the location, and iOS has one of its own.
 
-**Solution.** `Permissions.BUNDLES.BLUETOOTH` holds the right names for the device that the app runs
-on. Ask for the first, then for the second.
+**Solution.** Ask for `"bluetooth"`. The library asks for what the device needs, with one dialog.
 
-| Platform | `Permissions.BUNDLES.BLUETOOTH` |
-|----------|---------------------------------|
-| iOS | `ios.permission.BLUETOOTH` |
-| Android 12 and later | `android.permission.BLUETOOTH_SCAN`, `android.permission.BLUETOOTH_CONNECT` |
-| Android 11 and earlier | `android.permission.ACCESS_FINE_LOCATION` |
+| System | What `"bluetooth"` asks for |
+|--------|-----------------------------|
+| iOS | Bluetooth |
+| Android 12 and later | `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`, in one dialog for "nearby devices" |
+| Android 11 and earlier | `ACCESS_FINE_LOCATION` |
 
 ## What you'll use
 
-- [`react-native-permissions`](https://github.com/zoontek/react-native-permissions), because the
-  Expo SDK has no Bluetooth module
-- [`Permissions.BUNDLES.BLUETOOTH`](../api/types.md#permission-bundles)
-- [`usePermissionHandler`](../api/use-permission-handler.md), once per permission
-- [`DefaultBlockedPrompt`](../api/permission-gate.md#defaultblockedprompt)
+- [`usePermission`](../api/use-permission.md) with `"bluetooth"`
+- [`react-native-permissions`](https://github.com/zoontek/react-native-permissions) on iOS, because no
+  Expo package asks for Bluetooth. Android needs no package.
 
 ## Code
 
 ```tsx
 import { useState } from "react";
 import { Button, Text, View } from "react-native";
-import { DefaultBlockedPrompt, usePermissionHandler } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/rnp";
-
-const [scanning, connecting = scanning] = Permissions.BUNDLES.BLUETOOTH;
+import { usePermission } from "react-native-permission-handler";
 
 export function PairingScreen() {
   const [isScanning, setIsScanning] = useState(false);
-  const scan = usePermissionHandler({ permission: scanning, autoCheck: false });
-  const connect = usePermissionHandler({ permission: connecting, autoCheck: false });
+  const bluetooth = usePermission("bluetooth", {
+    prePrompt: {
+      title: "Find your headphones",
+      message: "The app looks for headphones near you to connect to them.",
+    },
+  });
 
-  async function findDevice() {
-    if ((await scan.request()) !== "granted") return;
-    if ((await connect.request()) !== "granted") return;
-    setIsScanning(true);
-  }
-
-  if (isScanning) return <DeviceList />;
+  if (isScanning && bluetooth.isGranted) return <DeviceList />;
 
   return (
     <View>
-      <Text>Switch your device on, and hold it close to the phone.</Text>
-      <Button title="Find my device" onPress={findDevice} />
-      <DefaultBlockedPrompt
-        visible={scan.state === "blockedPrompt"}
-        title="Your device can't be found"
-        message="You can change what this app may use in Settings."
-        onOpenSettings={scan.openSettings}
-        onDismiss={scan.dismissBlocked}
+      <Text>
+        Switch your headphones on, and hold them close to the phone.
+      </Text>
+      <Button
+        title="Find my headphones"
+        onPress={async () => setIsScanning(await bluetooth.request())}
       />
+      {bluetooth.prompt}
     </View>
   );
 }
 ```
 
-Android treats the two permissions as one group, "nearby devices". The user sees a single dialog,
-and the second request is granted without one. On iOS and on older Android versions both hooks use
-the same permission, so the second request returns at once.
+## Entries for Android and iOS
 
-The Bluetooth library that you use documents the entries for `AndroidManifest.xml` and
-`Info.plist`.
+```xml
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+  android:usesPermissionFlags="neverForLocation" />
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+<uses-permission android:name="android.permission.BLUETOOTH"
+  android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+  android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+  android:maxSdkVersion="30" />
+```
+
+`neverForLocation` says that your app does not learn the location of the user from the scan. Leave it
+out if it does, and leave out `maxSdkVersion` for the location then.
+
+On iOS, add `NSBluetoothAlwaysUsageDescription` to `Info.plist`, and `Bluetooth` to
+`setup_permissions` in the `Podfile`. In an Expo app, the config plugin of your Bluetooth library adds
+the entries and the usage text in most cases. `Bluetooth` belongs into `iosPermissions` of the plugin of
+`react-native-permissions` there.
+
+**Gotcha:** the permission does not say whether Bluetooth is switched on. Your Bluetooth library reports
+that. On Android 11 and earlier, a scan also finds nothing while the location is switched off.
 
 ## See also
 
+- [Android permissions behind the names](../api/permissions.md#android-permissions-behind-the-names)
 - [Background location](./background-location.md)
-- [Camera access from a button](./imperative-camera-access.md), for what happens after a refusal

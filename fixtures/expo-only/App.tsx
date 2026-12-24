@@ -1,24 +1,30 @@
-import { Text, View } from "react-native";
-import { PermissionGate } from "react-native-permission-handler";
-import { Permissions } from "react-native-permission-handler/expo";
+import { Pressable, Text, View } from "react-native";
+import { PermissionGate, usePermission } from "react-native-permission-handler";
+
+function Album() {
+  const photos = usePermission("photos");
+  return (
+    <Pressable onPress={photos.isGranted ? photos.requestMore : photos.request}>
+      {photos.prompt}
+      <Text>Photos: {photos.status}</Text>
+    </Pressable>
+  );
+}
 
 export default function App() {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
       <PermissionGate
-        permission={Permissions.CAMERA}
+        permission="camera"
         prePrompt={{
           title: "Scan documents",
           message: "The app uses the camera to scan documents.",
         }}
-        blockedPrompt={{
-          title: "Camera is off",
-          message: "You can turn on camera access in Settings.",
-        }}
-        fallback={<Text>No camera access</Text>}
+        fallback={({ status, request }) => <Text onPress={request}>No camera: {status}</Text>}
       >
         <Text>Camera is available</Text>
       </PermissionGate>
+      <Album />
     </View>
   );
 }

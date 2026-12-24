@@ -1,4 +1,4 @@
 {
-  "main": "../dist/engines/testing.js",
-  "types": "../dist/engines/testing.d.ts"
+  "main": "../dist/testing.js",
+  "types": "../dist/testing.d.ts"
 }

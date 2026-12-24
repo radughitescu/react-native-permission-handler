@@ -1,12 +1,16 @@
 import { defineConfig } from "vitepress";
+import { writeExtraFiles } from "./extra-files.mts";
 
 export default defineConfig({
   title: "react-native-permission-handler",
   description:
-    "Permission flows for React Native and Expo: a pre-prompt before the system dialog, a way back through Settings, and a fresh status when the user returns.",
+    "Ask for permissions in React Native and Expo with one call. The explanation, the system dialog, and the way through Settings are included.",
   base: "/react-native-permission-handler/",
   cleanUrls: true,
   lastUpdated: true,
+  sitemap: { hostname: "https://radughitescu.github.io/react-native-permission-handler/" },
+  head: [["style", {}, ".vp-doc [class*='language-'] { --vp-code-font-size: 13px }"]],
+  buildEnd: writeExtraFiles,
   rewrites: {
     "api/README.md": "api/index.md",
     "recipes/README.md": "recipes/index.md",
@@ -21,7 +25,9 @@ export default defineConfig({
   themeConfig: {
     siteTitle: "Permission Handler",
     nav: [
-      { text: "Documentation", link: "/guide/getting-started" },
+      { text: "Guide", link: "/guide/getting-started" },
+      { text: "API", link: "/api/" },
+      { text: "Recipes", link: "/recipes/" },
       { text: "Changelog", link: "/changelog" },
     ],
     sidebar: [
@@ -29,6 +35,10 @@ export default defineConfig({
         text: "Guide",
         items: [
           { text: "Getting Started", link: "/guide/getting-started" },
+          { text: "How It Works", link: "/guide/how-it-works" },
+          { text: "Prompts", link: "/guide/prompts" },
+          { text: "Testing", link: "/guide/testing" },
+          { text: "Troubleshooting", link: "/guide/troubleshooting" },
           { text: "App Review", link: "/guides/app-review" },
           { text: "Usage Texts and Privacy Manifest", link: "/guides/ios-privacy-manifest" },
           { text: "With and Without", link: "/before-after" },
@@ -38,11 +48,11 @@ export default defineConfig({
         text: "API Reference",
         items: [
           { text: "Overview", link: "/api/" },
-          { text: "usePermissionHandler", link: "/api/use-permission-handler" },
-          { text: "useMultiplePermissions", link: "/api/use-multiple-permissions" },
+          { text: "usePermission", link: "/api/use-permission" },
           { text: "PermissionGate", link: "/api/permission-gate" },
-          { text: "Engines", link: "/api/engines" },
-          { text: "Types", link: "/api/types" },
+          { text: "configurePermissions", link: "/api/configure-permissions" },
+          { text: "checkPermission, requestPermission", link: "/api/functions" },
+          { text: "Permissions", link: "/api/permissions" },
         ],
       },
       {
@@ -53,34 +63,21 @@ export default defineConfig({
             text: "One Permission",
             collapsed: false,
             items: [
-              { text: "Camera from a Button", link: "/recipes/imperative-camera-access" },
-              { text: "Voice Notes", link: "/recipes/voice-note-composer" },
+              { text: "Notifications", link: "/recipes/notifications" },
+              { text: "Tracking", link: "/recipes/tracking" },
               { text: "Limited Photo Access", link: "/recipes/limited-photo-upgrade" },
               { text: "Limited Contacts Access", link: "/recipes/limited-contacts" },
               { text: "Precise or Approximate Location", link: "/recipes/location-accuracy" },
+              { text: "Bluetooth Pairing", link: "/recipes/ble-device-pairing" },
             ],
           },
           {
             text: "Several Permissions",
             collapsed: false,
             items: [
-              { text: "Several in One Flow", link: "/recipes/onboarding-wall" },
+              { text: "Video Call", link: "/recipes/video-call" },
               { text: "Background Location", link: "/recipes/background-location" },
               { text: "Speech Recognition", link: "/recipes/speech-recognition" },
-              { text: "Bluetooth Pairing", link: "/recipes/ble-device-pairing" },
-            ],
-          },
-          {
-            text: "Reliability and Testing",
-            collapsed: false,
-            items: [
-              { text: "Changes Outside the App", link: "/recipes/recheck-on-foreground" },
-              {
-                text: "Background Location After a Restart",
-                link: "/recipes/stale-permission-state",
-              },
-              { text: "Android Normalization", link: "/recipes/android-normalization" },
-              { text: "Testing", link: "/recipes/testing-with-testing-engine" },
             ],
           },
         ],

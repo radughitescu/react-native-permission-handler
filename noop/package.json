@@ -1,4 +1,0 @@
-{
-  "main": "../dist/engines/noop.js",
-  "types": "../dist/engines/noop.d.ts"
-}

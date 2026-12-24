@@ -31,12 +31,19 @@ jobs:
         if: matrix.react-native == 'latest'
         run: >-
           npm install --no-save --force
-          react@latest react-test-renderer@latest @types/react@latest
+          react@latest react-test-renderer@latest
+          @types/react@latest @types/react-test-renderer@latest
           react-native@latest react-native-permissions@latest
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Compile types and samples with TypeScript 5.0
+        if: matrix.react-native == '0.76'
+        run: |
+          npm install --no-save typescript@5.0.4
+          npm run typecheck
+          npx vitest run test/types.test.ts test/docs.test.ts
 
   expo:
     name: Expo without react-native-permissions

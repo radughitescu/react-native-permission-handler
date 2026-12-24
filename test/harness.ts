@@ -1,10 +1,13 @@
 import * as React from "react";
-import { type ComponentType, type ReactNode, createElement } from "react";
+import { type ComponentType, Fragment, type ReactNode, createElement } from "react";
 import { type ReactTestRenderer, act, create } from "react-test-renderer";
 import { vi } from "vitest";
-import type { PermissionEngine } from "../src/types";
+import type { SystemStep } from "../src/system/system";
+import type { CheckedStatus } from "../src/types";
 
 type AppStateListener = (state: string) => void;
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const appStateListeners = new Set<AppStateListener>();
 const roots: ReactTestRenderer[] = [];
@@ -17,23 +20,33 @@ export const reactNative = {
       return { remove: () => appStateListeners.delete(listener) };
     },
   },
-  Platform: { OS: "ios", Version: "18.0" as string | number },
-  StyleSheet: { create: <T>(styles: T) => styles },
+  Linking: { openSettings: vi.fn(async () => {}) },
   Modal: "Modal",
-  Text: "Text",
-  TouchableOpacity: "TouchableOpacity",
-  View: "View",
-};
-
-export const autoEngine = {
-  getAutoEngine: () => {
-    throw new Error("No engine configured");
+  PermissionsAndroid: {},
+  Platform: { OS: "ios", Version: "18.0" as string | number },
+  Pressable: "Pressable",
+  ScrollView: "ScrollView",
+  StyleSheet: {
+    create: <T>(styles: T) => styles,
+    absoluteFill: {},
   },
+  Text: "Text",
+  TurboModuleRegistry: { get: vi.fn((_name: string): unknown => null) },
+  View: "View",
+  processColor: (color: unknown) =>
+    typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)
+      ? Number.parseInt(`ff${color.slice(1)}`, 16)
+      : color,
+  useColorScheme: vi.fn((): string | null => "light"),
 };
 
-export function useAndroid(version = 34) {
+export function useAndroid(version = 36) {
   reactNative.Platform.OS = "android";
   reactNative.Platform.Version = version;
+}
+
+export function useWeb() {
+  reactNative.Platform.OS = "web";
 }
 
 export function resetHarness() {
@@ -42,97 +55,67 @@ export function resetHarness() {
   reactNative.AppState.currentState = "active";
   reactNative.Platform.OS = "ios";
   reactNative.Platform.Version = "18.0";
+  reactNative.useColorScheme.mockReturnValue("light");
+  reactNative.TurboModuleRegistry.get.mockReturnValue(null);
 }
 
-export function createEngine(overrides: Partial<PermissionEngine> = {}) {
+type Check = () => Promise<CheckedStatus>;
+
+export interface StepOverrides extends Partial<Omit<SystemStep, "check">> {
+  check?: Check;
+}
+
+export function createStep(id: string, { check, request, ...overrides }: StepOverrides = {}) {
   return {
-    check: vi.fn<PermissionEngine["check"]>().mockResolvedValue("denied"),
-    request: vi.fn<PermissionEngine["request"]>().mockResolvedValue("granted"),
-    openSettings: vi.fn<PermissionEngine["openSettings"]>().mockResolvedValue(undefined),
+    id,
+    name: id.replace("own:", ""),
+    dialogProof: "status",
+    asksFor: [id],
+    manifestNames: [],
+    check: vi.fn<Check>(check ?? (async () => "denied")),
+    request: vi.fn<SystemStep["request"]>(request ?? (async () => ({ status: "granted" }))),
     ...overrides,
-  };
+  } satisfies SystemStep;
 }
 
 export function deferred<T>() {
   let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
+  let reject: (error: unknown) => void = () => {};
+  const promise = new Promise<T>((onValue, onError) => {
+    resolve = onValue;
+    reject = onError;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
-export function render(element: ReactNode): ReactTestRenderer {
-  let root!: ReactTestRenderer;
-  act(() => {
-    root = create(createElement(Wrapper, null, element));
-  });
-  roots.push(root);
-  return root;
-}
+export const deferredStatus = () => deferred<CheckedStatus>();
 
-function Wrapper(props: { children?: ReactNode }) {
-  return props.children;
-}
+export const flush = () => vi.advanceTimersByTimeAsync(0);
 
-export function mountHook<Config, Result extends object>(
-  useHook: (config: Config) => Result,
-  config: Config,
-  wrap = (child: ReactNode) => child,
-) {
-  const results: Result[] = [];
+export const countAppStateListeners = () => appStateListeners.size;
 
-  function Host(props: { config: Config }) {
-    results.push(useHook(props.config));
-    return null;
-  }
-
-  const element = (next: Config) => wrap(createElement(Host, { config: next }));
-  const root = render(element(config));
-
-  return {
-    results,
-    get current(): Result {
-      const latest = results[results.length - 1];
-      if (!latest) throw new Error("The hook has not rendered");
-      return latest;
-    },
-    update: (next: Config) => act(() => root.update(createElement(Wrapper, null, element(next)))),
-    unmount: () => act(() => root.unmount()),
-  };
-}
-
-export const settle = () => act(async () => {});
-
-export async function run<T>(action: () => T | Promise<T>): Promise<T> {
-  let result!: T;
-  await act(async () => {
-    result = await action();
-  });
-  return result;
-}
-
-export async function setAppState(state: "active" | "inactive" | "background") {
+export function setAppState(state: "active" | "inactive" | "background") {
   reactNative.AppState.currentState = state;
-  await act(async () => {
-    for (const listener of [...appStateListeners]) listener(state);
-  });
+  for (const listener of [...appStateListeners]) listener(state);
 }
 
-export async function leaveAndReturn() {
-  await setAppState("background");
-  await setAppState("active");
-}
-
-export function spyOnErrors() {
-  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+export function spyOnConsole() {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const lines = (spy: typeof error) =>
+    spy.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.includes("[react-native-permission-handler]"));
   return {
-    containing: (text: string) =>
-      spy.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(text)),
-    restore: () => spy.mockRestore(),
+    errors: () => lines(error),
+    warnings: () => lines(warn),
+    all: () => [...lines(error), ...lines(warn)],
+    restore: () => {
+      error.mockRestore();
+      warn.mockRestore();
+    },
   };
 }
-
-export const nextTask = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 export function catchRejections() {
   const listeners = process.listeners("unhandledRejection");
@@ -148,13 +131,30 @@ export function catchRejections() {
   };
 }
 
+function Wrapper(props: { children?: ReactNode }) {
+  return createElement(Fragment, null, props.children);
+}
+
+export function render(element: ReactNode) {
+  let root!: ReactTestRenderer;
+  act(() => {
+    root = create(createElement(Wrapper, null, element));
+  });
+  roots.push(root);
+  return Object.assign(root, {
+    rerender: (next: ReactNode) => act(() => root.update(createElement(Wrapper, null, next))),
+  });
+}
+
 export function mountInActivity(child: ReactNode) {
   const { Activity } = React as unknown as { Activity: ComponentType<{ mode: string }> };
   const element = (mode: string) => createElement(Activity, { mode }, child);
   const root = render(element("visible"));
-  const setMode = (mode: string) =>
-    act(async () => root.update(createElement(Wrapper, null, element(mode))));
-  return { root, hide: () => setMode("hidden"), show: () => setMode("visible") };
+  return {
+    root,
+    hide: () => root.rerender(element("hidden")),
+    show: () => root.rerender(element("visible")),
+  };
 }
 
 export const hasActivity = "Activity" in React;

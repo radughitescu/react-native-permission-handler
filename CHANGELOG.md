@@ -1,5 +1,156 @@
 # Changelog
 
+## 0.11.0 — 2026-12-24
+
+A new, smaller API. `request()` does the whole job: it explains the reason, opens the system dialog,
+leads through Settings, and resolves with `true` or `false`. The prompts are part of it, so your
+component no longer tracks a state for them.
+
+This release replaces the API of 0.10.0. Plan a few minutes for each screen that asks for a
+permission.
+
+### Upgrade
+
+Before:
+
+```tsx
+const camera = usePermissionHandler({
+  permission: "camera",
+  autoCheck: false,
+});
+
+<Button title="Scan ticket" onPress={camera.check} />
+<DefaultPrePrompt
+  title="Scan your ticket"
+  message="The camera reads the code on your ticket."
+  visible={camera.state === "prePrompt"}
+  onConfirm={camera.request}
+  onCancel={camera.dismiss}
+/>
+<DefaultBlockedPrompt
+  title="Camera is off"
+  message="You can turn on camera access in Settings."
+  visible={camera.state === "blockedPrompt"}
+  onOpenSettings={camera.openSettings}
+  onDismiss={camera.dismissBlocked}
+/>
+```
+
+After:
+
+```tsx
+const camera = usePermission("camera", {
+  prePrompt: {
+    title: "Scan your ticket",
+    message: "The camera reads the code on your ticket.",
+  },
+});
+
+<Button title="Scan ticket" onPress={camera.request} />
+{camera.prompt}
+```
+
+**Hooks and components**
+
+| 0.10.0 | 0.11.0 |
+|--------|--------|
+| `usePermissionHandler({ permission, ... })` | `usePermission(permission, options)` |
+| `useMultiplePermissions({ permissions, ... })` | `usePermission(["camera", "microphone"], options)` |
+| `strategy: "parallel"`, `handlers` | One `usePermission()` for each permission |
+| `DefaultPrePrompt`, `DefaultBlockedPrompt` | Render `prompt` once |
+| `LimitedUpgradePrompt`, `requestFullAccess()` | A button that calls `requestMore()` |
+| `check()`, which opened the pre-prompt | `request()`. `check()` only reads the status. |
+| `request()`, which resolved with a status | `request()` resolves with `true` or `false`. The status is in `status`. |
+| `refresh()`, `reset()`, `resume()` | `request()`. Each call starts from the beginning. |
+| `dismiss()`, `dismissBlocked()` | The buttons of the prompt. A `render` of your own receives `dismiss`. |
+| `ui` | `prompt` |
+| `state`, `nativeStatus`, `isBlocked`, `isDenied`, `isUnavailable`, `isLimited` | `status` |
+| `isChecking` | `status === "unknown"` |
+| `allGranted` | `isGranted` |
+| `blockedPermissions`, `activePermission` | `statuses` |
+| `autoCheck: false` | Nothing. The hook asks only when you call `request()`. |
+| `recheckOnForeground` | Nothing. The status is read again each time the user returns. |
+| `requestTimeout`, `onTimeout` | Nothing. The library handles lost answers of Android 16. |
+| `skipPrePrompt: "android"` | `prePrompt: Platform.OS === "android" ? false : { ... }` |
+| `onGrant`, `onDeny`, `onBlock`, `onSettingsReturn`, `onAllGranted` | The result of `request()` |
+| `debug` | `configurePermissions({ onEvent: console.log })` |
+| `metadata.locationAccuracy === "reduced"` | `status === "limited"` |
+| The types `PermissionHandlerResult`, `PermissionHandlerConfig` | `Permission`, `PermissionOptions` |
+
+**`PermissionGate`**
+
+| 0.10.0 | 0.11.0 |
+|--------|--------|
+| `blockedPrompt` is required | It is optional, and has texts for each permission |
+| `renderDenied={({ check }) => ...}` | `fallback={({ request }) => ...}` |
+| `renderLimited={...}` | A function as `children`, which looks at `status` |
+| `renderPrePrompt`, `renderBlockedPrompt` | `render` in `prePrompt` and `blockedPrompt` |
+
+**Prompt options**
+
+| 0.10.0 | 0.11.0 |
+|--------|--------|
+| `settingsLabel` | `confirmLabel` |
+| `cancelLabel` | `dismissLabel` |
+| `cancelable` | A `render` of your own, which decides on its buttons |
+
+**Names**
+
+| 0.10.0 | 0.11.0 |
+|--------|--------|
+| `Permissions.CAMERA` from `/rnp` or `/expo` | `"camera"`. Native names such as `"android.permission.READ_SMS"` still work. |
+| `"mediaLibrary"`, `"imagePickerMediaLibrary"` | `"photos"` |
+| `"locationForeground"`, `"locationBackground"` | `"location"`, `"backgroundLocation"` |
+| `"pedometer"` | `"motion"` |
+| `"audioRecording"`, `"audio"` | `"microphone"` |
+| `Permissions.BUNDLES.BLUETOOTH` | `"bluetooth"` |
+| `"brightness"`, `"cellular"`, `"screenCapture"`, `"accelerometer"` | An [`ExpoPermission`](https://radughitescu.github.io/react-native-permission-handler/api/permissions#expopermission) |
+
+**Setup and tests**
+
+| 0.10.0 | 0.11.0 |
+|--------|--------|
+| `setDefaultEngine()`, `createExpoEngine()`, `createRNPEngine()` | Nothing. The installed package is found. |
+| An engine of your own | A [`CustomPermission`](https://radughitescu.github.io/react-native-permission-handler/api/permissions#custompermission) |
+| `createTestingEngine()` from `/testing` | `mockPermissions()` from `/testing` |
+| `getRequestHistory()` | `dialogs` and `settingsVisits` |
+| `createNoopEngine()` from `/noop` | `mockPermissions()` from `/testing` |
+| `transition()` | Gone |
+
+### Behavior that is different
+
+- An approximate location has the status `limited`. It was `granted`.
+- `"backgroundLocation"` asks for the location first, and `"speechRecognition"` asks for the
+  microphone first.
+- A list has one pre-prompt for all of its permissions. Each permission had one of its own.
+- When a list contains a blocked permission, Settings comes first, before the other dialogs.
+- `tracking` has no blocked prompt unless you set one.
+
+### Added
+
+- `usePermission()` with `request()`, which returns `true` or `false`, and `prompt`, which renders all
+  prompts.
+- Texts for the blocked prompt of each permission, for iOS and for Android.
+- `configurePermissions()`: texts, translations, colors, and your own prompt components for the whole
+  app. `onEvent` reports each step, for example for analytics.
+- `checkPermission()` and `requestPermission()` for code outside of components.
+- One set of names for all packages and systems, with completion in the editor.
+- `requestMore()` asks for the precise location on Android, and opens Settings when no picker exists.
+- On Android, the library works without a permission package.
+- Dark mode, landscape, large text, and screen readers in the default prompts.
+- Messages in development builds for mistakes such as a missing manifest entry, a missing usage text,
+  or a prompt that is not rendered. Each one links to its solution.
+- Descriptions of each option in the editor.
+- Guides for prompts, testing, and troubleshooting.
+
+### Fixed
+
+- A prompt could stay invisible on iOS when another modal was open or about to close.
+- The default prompts did not turn with the device on iOS.
+- `await request()` could stay open forever when the component went away.
+- `expo-location` on iOS reports a refused background location as not asked after a restart. The
+  request now ends at the prompt that offers Settings.
+
 ## 0.10.0 — 2026-12-23
 
 Expo apps work without setup, the default prompts follow the guidelines of Apple and Google, and
@@ -264,9 +415,9 @@ All changes are additive. Existing v0.7.0 code continues to work.
 
 ### Docs
 
-- New recipe: [recheck-on-foreground](https://radughitescu.github.io/react-native-permission-handler/recipes/recheck-on-foreground) — full semantics,
+- New recipe: [recheck-on-foreground](https://github.com/radughitescu/react-native-permission-handler/blob/v0.10.0/docs/recipes/recheck-on-foreground.md) — full semantics,
   blip handling, and guidance on when to enable `recheckOnForeground: true`.
-- New recipe: [stale-permission-state](https://radughitescu.github.io/react-native-permission-handler/recipes/stale-permission-state) — workaround
+- New recipe: [stale-permission-state](https://github.com/radughitescu/react-native-permission-handler/blob/v0.10.0/docs/recipes/stale-permission-state.md) — workaround
   for the Expo cold-start stale-`undetermined` bug
   ([expo/expo#42084](https://github.com/expo/expo/issues/42084)).
 - Updated recipe: [background-location](https://radughitescu.github.io/react-native-permission-handler/recipes/background-location) now documents the

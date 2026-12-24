@@ -16,7 +16,7 @@ npm install --no-audit --no-fund expo@latest
 npx expo install react react-native typescript @types/react \
   expo-audio expo-brightness expo-calendar expo-camera expo-cellular expo-contacts \
   expo-image-picker expo-location expo-media-library expo-notifications \
-  expo-screen-capture expo-sensors expo-tracking-transparency
+  expo-sensors expo-speech-recognition expo-tracking-transparency
 npm install --no-audit --no-fund "./$tarball"
 
 if [ -d node_modules/react-native-permissions ]; then

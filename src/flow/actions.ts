@@ -1,0 +1,72 @@
+import { combineStatuses } from "../core/status";
+import { currentSystem } from "../system/current-system";
+import { type SystemStep, stepIdsOf } from "../system/system";
+import { reportMistake } from "../system/warn-once";
+import type { AnyPermission, PermissionStatus } from "../types";
+import { emit } from "./config";
+import { startRun } from "./run";
+import { checkSteps, statusOfStep } from "./statuses";
+
+export function nameOf(permission: AnyPermission): string {
+  return typeof permission === "string" ? permission : permission.name;
+}
+
+function isList<P>(value: P | readonly P[]): value is readonly P[] {
+  return Array.isArray(value);
+}
+
+export function listOf<P extends AnyPermission>(permission: P | readonly P[]): readonly P[] {
+  return isList(permission) ? permission : [permission];
+}
+
+export function statusOf(permissions: readonly AnyPermission[]): PermissionStatus {
+  return combineStatuses(permissions.flatMap(stepIdsOf).map(statusOfStep));
+}
+
+export function uniqueSteps(permissions: readonly AnyPermission[]): readonly SystemStep[] {
+  if (permissions.length === 0) {
+    reportMistake(
+      "empty-list",
+      "The list of permissions is empty. Access to nothing is never granted: pass at least one permission.",
+    );
+  }
+  const steps = new Map<string, SystemStep>();
+  const { findSteps } = currentSystem();
+  for (const step of permissions.flatMap(findSteps)) steps.set(step.id, step);
+  return [...steps.values()];
+}
+
+export async function checkAll(permissions: readonly AnyPermission[]): Promise<PermissionStatus> {
+  await checkSteps(uniqueSteps(permissions));
+  return statusOf(permissions);
+}
+
+export async function openSettingsFor(permissions: readonly AnyPermission[]): Promise<void> {
+  const names = permissions.map(nameOf);
+  emit({ type: "settingsOpened", permissions: names, status: statusOf(permissions) });
+  try {
+    await currentSystem().openSettings(names);
+  } catch (error) {
+    reportMistake("package-failed", "Settings could not be opened.", error);
+  }
+}
+
+export function checkPermission(
+  permission: AnyPermission | readonly AnyPermission[],
+): Promise<PermissionStatus> {
+  return checkAll(listOf(permission));
+}
+
+export function requestPermission(
+  permission: AnyPermission | readonly AnyPermission[],
+): Promise<boolean> {
+  const permissions = listOf(permission);
+  return startRun({
+    names: permissions.map(nameOf),
+    steps: uniqueSteps(permissions),
+    slot: null,
+    findPrompt: () => null,
+    openSettings: () => {},
+    isGone: () => false,
+  }).result;
+}

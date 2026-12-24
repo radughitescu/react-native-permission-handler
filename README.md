@@ -3,231 +3,159 @@
 [![npm](https://img.shields.io/npm/v/react-native-permission-handler)](https://www.npmjs.com/package/react-native-permission-handler)
 [![CI](https://github.com/radughitescu/react-native-permission-handler/actions/workflows/ci.yml/badge.svg)](https://github.com/radughitescu/react-native-permission-handler/actions/workflows/ci.yml)
 
-Permission flows for React Native and Expo: an explanation before the system dialog, a way back
-through Settings when access is off, and a fresh status when the user returns. The defaults follow
-[Apple's and Google's guidance](https://radughitescu.github.io/react-native-permission-handler/guides/app-review)
-on permission requests.
+Ask for permissions in React Native and Expo with one call. `request()` explains the reason, opens the
+system dialog, leads through Settings when no dialog can appear any more, and resolves with `true` or
+`false`.
 
-Works with Expo modules, with
-[`react-native-permissions`](https://github.com/zoontek/react-native-permissions), or with your
-own backend. No native code and no runtime dependencies.
-
-**[Documentation](https://radughitescu.github.io/react-native-permission-handler/)**
+| Your reason | The system dialog | The way to Settings |
+| :---: | :---: | :---: |
+| ![A card with the title "Scan your ticket", one sentence, and the button "Continue"](https://raw.githubusercontent.com/radughitescu/react-native-permission-handler/main/docs/images/explanation.png) | ![The dialog of iOS, in which "Tickets" asks for access to the camera](https://raw.githubusercontent.com/radughitescu/react-native-permission-handler/main/docs/images/system-dialog.png) | ![A card with the title "Camera access is off", and the buttons "Open Settings" and "Not Now"](https://raw.githubusercontent.com/radughitescu/react-native-permission-handler/main/docs/images/way-to-settings.png) |
 
 ```tsx
-import { PermissionGate } from "react-native-permission-handler";
+import { Button, View } from "react-native";
+import { usePermission } from "react-native-permission-handler";
 
-export function QRScannerScreen() {
-  return (
-    <PermissionGate
-      permission="camera"
-      prePrompt={{
-        title: "Scan QR codes",
-        message: "The app uses the camera to read QR codes.",
-      }}
-      blockedPrompt={{
-        title: "Camera is off",
-        message: "You can turn on camera access in Settings.",
-      }}
-      fallback={<EnterCodeByHand />}
-    >
-      <QRScanner />
-    </PermissionGate>
-  );
-}
-```
+export function TicketScreen({ openScanner }: { openScanner: () => void }) {
+  const camera = usePermission("camera", {
+    prePrompt: {
+      title: "Scan your ticket",
+      message: "The camera reads the code on your ticket.",
+    },
+  });
 
-- **Access exists:** the scanner shows.
-- **Not asked yet:** the pre-prompt explains why, then the system dialog opens.
-- **Refused in the dialog:** the fallback shows, and no other prompt follows.
-- **Access is off:** a prompt offers to open Settings, and the status is checked on return. On
-  Android, the pre-prompt can open first.
-
-## Installation
-
-**Expo.** Install the Expo module of each feature that you use. The library itself needs no
-configuration.
-
-```bash
-npx expo install react-native-permission-handler expo-camera
-```
-
-**React Native without Expo modules.** Install `react-native-permissions` and follow its
-[setup steps](https://github.com/zoontek/react-native-permissions#setup) for iOS and Android.
-
-```bash
-npm install react-native-permission-handler react-native-permissions
-```
-
-The two use different names for a permission:
-
-```tsx
-<PermissionGate permission="camera" /* Expo modules */ {...props} />
-```
-
-```tsx
-import { Permissions } from "react-native-permission-handler/rnp";
-
-<PermissionGate permission={Permissions.CAMERA} /* react-native-permissions */ {...props} />
-```
-
-See [Engines](./docs/api/engines.md) for all names, and for using both in one app.
-
-## Using the hook
-
-`usePermissionHandler` returns the state and the actions, and leaves the screen to you. The
-default prompts are exported, so you can show them or replace them.
-
-```tsx
-import { Button, Text, View } from "react-native";
-import {
-  DefaultBlockedPrompt,
-  DefaultPrePrompt,
-  usePermissionHandler,
-} from "react-native-permission-handler";
-
-const prePrompt = {
-  title: "Scan QR codes",
-  message: "The app uses the camera to read QR codes.",
-};
-const blockedPrompt = {
-  title: "Camera is off",
-  message: "You can turn on camera access in Settings.",
-};
-
-export function QRScannerScreen() {
-  const camera = usePermissionHandler({ permission: "camera", autoCheck: false });
-
-  if (camera.isGranted) return <QRScanner />;
-  if (camera.isUnavailable) return <Text>The camera cannot be used on this device.</Text>;
+  const scan = async () => {
+    if (await camera.request()) openScanner();
+  };
 
   return (
     <View>
-      <Button title="Scan a QR code" onPress={camera.check} />
-      <DefaultPrePrompt
-        {...prePrompt}
-        visible={camera.state === "prePrompt"}
-        onConfirm={camera.request}
-        onCancel={camera.dismiss}
-      />
-      <DefaultBlockedPrompt
-        {...blockedPrompt}
-        visible={camera.state === "blockedPrompt"}
-        onOpenSettings={camera.openSettings}
-        onDismiss={camera.dismissBlocked}
-      />
+      <Button title="Scan ticket" onPress={scan} />
+      {camera.prompt}
     </View>
   );
 }
 ```
 
-`check()` and `request()` resolve with the status, so a button can also ask directly:
-
-```tsx
-const status = await camera.request();
-if (status === "granted") openScanner();
-```
-
-## App Review
-
-Apple rejects apps whose permission screens steer people. Its
-[Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/privacy)
-ask for a single button, named "Continue" or "Next", on a screen shown before the system alert,
-and for no way to close that screen. On iOS the defaults of this library do that:
-
-- The pre-prompt has one button, "Continue". On Android it also has "Not Now", which Google asks
-  for. The `cancelable` option changes either default.
-- After a refusal in the system dialog no other prompt appears. The blocked prompt, which offers
-  Settings, waits until the user comes back to the feature.
-- Settings opens through the public API, never through a private URL.
-
-The [App Review guide](./docs/guides/app-review.md) lists the rules, their sources, and what is
-left for you to do. No library can guarantee an approval.
-
-## The flow
-
-```
-check()
- ├─ granted, limited ──> show the feature
- ├─ denied ──> prePrompt ──> system dialog ─┬─ granted, limited ──> show the feature
- │                                          ├─ denied     Android can ask once more
- │                                          └─ blocked    only Settings can change it
- ├─ blocked ──> blockedPrompt ──> Settings ──> check again on return
- └─ unavailable ──> show something else
-```
-
-The rules are a pure function, [`transition(state, event)`](./docs/api/types.md#permissionflowevent).
-The hooks connect it to React and to the permission engine, and deal with failures and timeouts.
-
-## API
-
-- [`PermissionGate`](./docs/api/permission-gate.md): renders its children only with access.
-- [`usePermissionHandler`](./docs/api/use-permission-handler.md): state and actions for one
-  permission.
-- [`useMultiplePermissions`](./docs/api/use-multiple-permissions.md): several permissions, one
-  prompt at a time.
-- [Engines](./docs/api/engines.md): Expo modules, `react-native-permissions`, a testing engine, a
-  no-op engine for web and Storybook, or your own.
-- [Types](./docs/api/types.md): statuses, flow states, and the `Permissions` constants.
-
-## Recipes
-
-- [Camera access from a button in a form](./docs/recipes/imperative-camera-access.md)
-- [Several permissions in one flow](./docs/recipes/onboarding-wall.md)
-- [Voice notes](./docs/recipes/voice-note-composer.md) and
-  [speech recognition](./docs/recipes/speech-recognition.md)
-- [Limited photo access](./docs/recipes/limited-photo-upgrade.md) and
-  [limited contacts access](./docs/recipes/limited-contacts.md)
-- [Background location](./docs/recipes/background-location.md) and
-  [precise or approximate location](./docs/recipes/location-accuracy.md)
-- [Bluetooth pairing](./docs/recipes/ble-device-pairing.md)
-- [Testing](./docs/recipes/testing-with-testing-engine.md)
-
-[All recipes](./docs/recipes/README.md)
-
-## Platform notes
-
-**iOS**
-
-- The system dialog appears once per permission. After a refusal, only Settings can change it.
-  Location is the exception: after "Allow Once", iOS can ask again.
-- `limited` means that the user shared a part of the photo library (iOS 14+) or of the contacts
-  (iOS 18+). `isGranted` is `true` for it, and `isLimited` tells it apart.
-- iOS shows the App Tracking Transparency dialog only while the app is active. Ask after the first
-  tap, not while the app starts.
-- Every permission except notifications needs a usage text in `Info.plist`. See the
-  [list of keys](./docs/guides/ios-privacy-manifest.md#usage-texts).
-
-**Android**
-
-- After two refusals, Android 11 and later stop showing the dialog.
-- A check cannot tell whether the dialog still appears. The flow finds out when it asks, and then
-  offers Settings.
-- Android 16 can leave a request unanswered because of
-  [a bug in React Native](https://github.com/react/react-native/issues/53887), which is fixed in
-  0.80.3, 0.81.5, and 0.83.0. The library gives up after 5 seconds without a dialog and offers
+- **Prompts included,** with texts for each permission, dark mode, and your color. Or
+  [your own components](./docs/guide/prompts.md#your-own-look).
+- **Follows the guidelines** of [Apple and Google](./docs/guides/app-review.md): one button before the
+  dialog of iOS, a way out on Android, and no second question after a refusal.
+- **One name for all platforms.** `"bluetooth"` asks for the right permissions on iOS and on each
+  Android version.
+- **Works with what you have:** Expo modules or
+  [`react-native-permissions`](https://github.com/zoontek/react-native-permissions). No setup, no native
+  code, no dependencies.
+- **Easy to test.** [`mockPermissions()`](./docs/guide/testing.md) stands in for the dialogs and for
   Settings.
 
-**Notifications** use the name `"notifications"` with every engine.
+**[Documentation](https://radughitescu.github.io/react-native-permission-handler/)** ·
+[Recipes](./docs/recipes/README.md) · [API](./docs/api/README.md) ·
+[Troubleshooting](./docs/guide/troubleshooting.md)
 
-## What this library does not cover
+## Install
 
-- **HealthKit and Health Connect** ask per data type, and HealthKit does not tell an app that the
-  user refused read access. Use
-  [`@kingstinct/react-native-healthkit`](https://github.com/kingstinct/react-native-healthkit) or
-  [`react-native-health-connect`](https://github.com/matinzd/react-native-health-connect).
-- **Sign-in scopes** (Google, Facebook, Apple) are account grants. Use the SDK of the provider.
-- **In-app purchases.** Use
-  [`react-native-iap`](https://github.com/hyodotdev/openiap/tree/main/libraries/react-native-iap).
-- **Push tokens.** The library asks for the notification permission. Registering the device
-  belongs to `expo-notifications`,
-  [`@react-native-firebase/messaging`](https://rnfirebase.io/messaging/usage), or similar.
+**Expo.** Add the Expo package of each feature that you use:
+
+```bash
+npx expo install react-native-permission-handler expo-camera
+```
+
+Set the sentence that iOS shows in its dialog, and build the app again:
+
+```json
+{
+  "expo": {
+    "plugins": [
+      ["expo-camera", {
+        "cameraPermission": "The camera reads the code on your ticket."
+      }]
+    ]
+  }
+}
+```
+
+**React Native without Expo.** Add `react-native-permissions`, and follow its
+[setup for iOS](https://github.com/zoontek/react-native-permissions#ios):
+
+```bash
+npm install react-native-permission-handler react-native-permissions
+```
+
+[Getting Started](./docs/guide/getting-started.md) has the details for both.
+
+## What `request()` does
+
+| Situation | What the user sees | Result |
+|-----------|--------------------|--------|
+| The app has access. | Nothing | `true` |
+| The user was not asked yet. | Your explanation, then the system dialog | The answer |
+| The user refused earlier, and no dialog can appear any more. | A prompt that offers Settings | `true` when the user returns with access |
+| The device does not have the feature. | Nothing | `false` |
+
+After a refusal in the dialog, nothing else opens. The next tap on your button starts again.
+
+iOS ends an app when the user changes one of its permissions in Settings, except for the location and
+notifications. The app then starts again, and `request()` finds the access at the next tap.
+
+The explanation is optional. The status is shared by all components, and it is read again when the user
+returns to the app. [How it works](./docs/guide/how-it-works.md) covers each step, and the differences
+between iOS and Android.
+
+## Protect a whole screen
+
+```tsx
+import { Button } from "react-native";
+import { PermissionGate } from "react-native-permission-handler";
+
+export function ScannerScreen() {
+  return (
+    <PermissionGate
+      permission="camera"
+      fallback={({ request }) => (
+        <Button title="Use the camera" onPress={request} />
+      )}
+    >
+      <Scanner />
+    </PermissionGate>
+  );
+}
+```
+
+## Several permissions
+
+```tsx
+import { usePermission } from "react-native-permission-handler";
+
+const call = usePermission(["camera", "microphone"]);
+
+call.isGranted; // true when both are granted
+call.statuses.microphone; // "granted", "limited", "denied", "blocked", ...
+```
+
+## Outside of components
+
+```tsx
+import { requestPermission } from "react-native-permission-handler";
+
+const mayTrack = await requestPermission("tracking");
+```
+
+## Names
+
+`camera`, `microphone`, `photos`, `photosAddOnly`, `videos`, `contacts`, `calendar`,
+`calendarWriteOnly`, `reminders`, `location`, `backgroundLocation`, `notifications`, `bluetooth`,
+`motion`, `speechRecognition`, `tracking`, native names such as `"android.permission.READ_SMS"`, and
+[permissions of your own](./docs/api/permissions.md#permissions-of-your-own).
+
+[The list of names](./docs/api/permissions.md) shows the package and the Android permissions behind each
+one.
 
 ## Requirements
 
-- React Native 0.76 or later, React 18 or later
-- One of: Expo modules (SDK 52 or later), `react-native-permissions` 4.0.0 or later, or your own
-  [engine](./docs/api/engines.md#your-own-engine)
+- React Native 0.76 or later, React 18 or later, TypeScript 5.0 or later if you use it
+- For Expo modules: SDK 52 or later. For `react-native-permissions`: 4.0.0 or later.
+
+Coming from 0.10.0? The [changelog](./CHANGELOG.md) shows what replaces what.
 
 ## Contributing
 
