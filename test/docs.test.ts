@@ -30,12 +30,12 @@ declare global {
   const EnterEmailAddress: Component;
   const Heading: Component<{ children: ReactNode }>;
   const HeartRate: Component;
-  const Navigation: Component;
   const Paragraph: Component<{ children: ReactNode }>;
   const PhotoGrid: Component;
   const PhotosAreOff: Component;
   const PrimaryButton: Component<{ title: string; onPress: () => void }>;
   const QRScanner: Component;
+  const RootNavigator: Component;
   const RouteMap: Component<{ showsUser?: boolean }>;
   const Scanner: Component;
   const SecondaryButton: Component<{ title: string; onPress: () => void }>;

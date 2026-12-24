@@ -28,7 +28,7 @@ export function App() {
     void startAds();
   }, []);
 
-  return <Navigation />;
+  return <RootNavigator />;
 }
 ```
 
@@ -38,7 +38,7 @@ waits for that moment, so the call is safe at the start of the app.
 On Android, the result is `true` without a dialog.
 
 **Important:** no feature may depend on the answer, and nothing may be offered for a "yes". See
-[App Review Guideline 3.2.2(vi)](https://developer.apple.com/app-store/review/guidelines/#unacceptable).
+[App Review Guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing).
 
 **Important:** the usage text `NSUserTrackingUsageDescription` has to be in `Info.plist`. Declare the
 tracking in the [privacy manifest](../guides/ios-privacy-manifest.md#privacy-manifest) as well.

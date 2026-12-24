@@ -67,6 +67,9 @@ A development build also warns when the button of a pre-prompt says "Allow" on i
    your own prompts, and offers or warnings that push people to agree.
 3. **Keep the app useful without access.** Guideline 5.1.1(iv) asks for alternatives, such as typing an
    address instead of sharing the location. Use the `fallback` of `PermissionGate` for that.
+   [Guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing)
+   goes further for notifications, location, and tracking: an app may not require them for a feature,
+   and may not give a reward for them.
 4. **Write specific usage texts** in `Info.plist`. "The app uses the camera to read QR codes." tells the
    user more than "Camera access is needed." See the
    [list of keys](./ios-privacy-manifest.md#usage-texts).
