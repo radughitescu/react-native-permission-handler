@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetHarness, spyOnConsole } from "../../test/harness";
+import { catchRejections, resetHarness, spyOnConsole } from "../../test/harness";
 import { Phone, pass, settle } from "../../test/phone";
 import type { PermissionEvent, PermissionOptions } from "../types";
 
@@ -433,6 +433,24 @@ describe.each(PHONES)("on %s with %s", (os, source) => {
       "settingsOpened camera blocked",
       "blockedPromptDismissed camera blocked",
     ]);
+  });
+
+  it("ends with false when the app's own prompt function throws, and can ask again", async () => {
+    const rejections = catchRejections();
+    configurePermissions({
+      prePrompt: () => {
+        throw new Error("There are no texts for this permission");
+      },
+    });
+    const camera = openPermission("camera");
+    expect((await camera.request()).value).toBe(false);
+    expect(phone.dialogs).toEqual([]);
+
+    configurePermissions({ prePrompt: () => prePrompt });
+    await camera.request();
+    expect(camera.texts()).toEqual(PRE_PROMPT[os]);
+    rejections.restore();
+    expect(rejections.errors).toEqual([new Error("There are no texts for this permission")]);
   });
 });
 

@@ -83,11 +83,15 @@ export function createFlow(
       openSettings: () => void openSettings(),
       isGone: () => !isAttached || request?.latestRun !== run,
     });
-    void run.result.then((isGranted) => {
+    const end = (isGranted: boolean) => {
       if (!request || (request.latestRun !== run && !isGranted)) return;
       const { settle } = request;
       request = null;
       settle(isGranted);
+    };
+    void run.result.then(end, (error) => {
+      end(false);
+      throw error;
     });
     return run;
   }

@@ -14,7 +14,7 @@ export function resetConfig(): void {
   config = {};
 }
 
-export async function runAppCode(run: () => void): Promise<void> {
+async function runAppCode(run: () => void): Promise<void> {
   run();
 }
 

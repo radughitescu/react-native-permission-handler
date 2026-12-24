@@ -42,6 +42,8 @@ configurePermissions({
 });
 ```
 
+When your function throws, React Native logs the error, and `request()` resolves with `false`.
+
 ## `PermissionEvent`
 
 | Member | Type | Description |
@@ -63,4 +65,4 @@ These are the types:
 | `settingsOpened` | The app has opened Settings. |
 | `statusChanged` | The status is a different one, also when the user has changed it in Settings. |
 
-An error in `onEvent` does not stop the flow. The library logs it and goes on.
+An error in `onEvent` does not stop the flow. React Native logs it.
