@@ -4,17 +4,14 @@ import { resolvePrompt } from "./prompt-options";
 
 const TEXTS = { title: "Scan codes", message: "The camera reads the code." };
 const render = () => null;
+const permissions = ["camera"];
 
 function prePrompt(
   own?: PermissionOptions["prePrompt"],
   shared?: PermissionsConfig["prePrompt"],
   os = "android",
 ) {
-  return resolvePrompt("prePrompt", own, shared, {
-    permissions: ["camera"],
-    steps: ["camera"],
-    os,
-  });
+  return resolvePrompt("prePrompt", own, shared, { permissions, steps: permissions, os });
 }
 
 function blockedPrompt(
@@ -34,6 +31,7 @@ describe("the pre-prompt", () => {
   it("opens with a title and a message", () => {
     expect(prePrompt(TEXTS)).toEqual({
       ...TEXTS,
+      permissions,
       confirmLabel: "Continue",
       dismissLabel: "Not Now",
     });
@@ -41,7 +39,11 @@ describe("the pre-prompt", () => {
 
   it("has one button on iOS, whatever the options say", () => {
     const later = { dismissLabel: "Later" };
-    expect(prePrompt(TEXTS, undefined, "ios")).toEqual({ ...TEXTS, confirmLabel: "Continue" });
+    expect(prePrompt(TEXTS, undefined, "ios")).toEqual({
+      ...TEXTS,
+      permissions,
+      confirmLabel: "Continue",
+    });
     expect(prePrompt({ ...TEXTS, ...later }, later, "ios")?.dismissLabel).toBeUndefined();
     expect(prePrompt({ render }, later, "ios")?.dismissLabel).toBeUndefined();
   });
@@ -63,6 +65,7 @@ describe("the pre-prompt", () => {
   it("takes from the app what the hook leaves out", () => {
     expect(prePrompt(TEXTS, { render, confirmLabel: "Weiter", title: "Unused" })).toEqual({
       ...TEXTS,
+      permissions,
       confirmLabel: "Weiter",
       dismissLabel: "Not Now",
       render,
@@ -72,6 +75,7 @@ describe("the pre-prompt", () => {
   it("ignores options that are undefined", () => {
     expect(prePrompt({ ...TEXTS, confirmLabel: undefined }, { confirmLabel: "Weiter" })).toEqual({
       ...TEXTS,
+      permissions,
       confirmLabel: "Weiter",
       dismissLabel: "Not Now",
     });
@@ -109,6 +113,7 @@ describe("the blocked prompt", () => {
     ).toEqual({
       title: "No camera",
       message: "Turn it on.",
+      permissions,
       confirmLabel: "Open Settings",
       dismissLabel: "Not Now",
     });

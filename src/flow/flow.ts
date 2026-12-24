@@ -63,11 +63,12 @@ export function createFlow(
   let latestView = unknown;
 
   const findPrompt = (kind: PromptKind): ResolvedPrompt | null => {
-    const ids = [...new Set(permissions.flatMap(stepIdsOf))];
-    const blocked = ids.filter((id) => statusOfStep(id) === "blocked");
+    const isBlocked = (id: string) => statusOfStep(id) === "blocked";
+    const blocked = permissions.filter((each) => stepIdsOf(each).some(isBlocked));
+    const isAboutAll = kind === "prePrompt" || blocked.length === 0;
     return resolvePrompt(kind, options[kind], readConfig()[kind], {
-      permissions: names,
-      steps: blocked.length > 0 ? blocked : names,
+      permissions: isAboutAll ? names : blocked.map(nameOf),
+      steps: isAboutAll ? names : [...new Set(blocked.flatMap(stepIdsOf))].filter(isBlocked),
       os: Platform.OS,
     });
   };

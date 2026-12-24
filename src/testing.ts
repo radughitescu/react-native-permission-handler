@@ -4,10 +4,8 @@ import { forgetEverything } from "./flow/reset";
 import { refreshStatuses } from "./flow/statuses";
 import { replaceSystem } from "./system/current-system";
 import { stepsOf } from "./system/native-plan";
-import { type SystemStep, stepIdsOf } from "./system/system";
+import { type SystemStep, canWiden, stepIdsOf } from "./system/system";
 import type { CheckedStatus, PermissionName, PermissionStatus } from "./types";
-
-const WIDENED_BY_A_DIALOG = new Set(["photos", "videos", "contacts", "location"]);
 
 type NotInferred<Name> = [Name][Name extends unknown ? 0 : never];
 
@@ -75,7 +73,7 @@ export function mockPermissions<OwnName extends string = never>(
       settingsVisits += 1;
     },
     async openWiderAccess(name) {
-      if (!WIDENED_BY_A_DIALOG.has(name)) return false;
+      if (!canWiden(name)) return false;
       dialogs.push(name);
       write(name, answers.get(name) ?? read(name));
       return true;

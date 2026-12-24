@@ -10,10 +10,7 @@ function CustomPrompt({
   return <>{render(prompt)}</>;
 }
 
-export function PromptHost({
-  slot,
-  permissions,
-}: { slot: PromptSlot; permissions: readonly string[] }) {
+export function PromptHost({ slot }: { slot: PromptSlot }) {
   const [host] = useState(() => ({}));
   const read = useCallback(() => slot.readFor(host), [slot, host]);
   const open = useSyncExternalStore(slot.subscribe, read, read);
@@ -21,8 +18,8 @@ export function PromptHost({
 
   if (!open) return null;
   const { key, confirm, dismiss, skip } = open;
-  const { render, ...texts } = open.prompt;
-  const prompt = { ...texts, permissions, confirm, dismiss };
+  const { render, ...content } = open.prompt;
+  const prompt = { ...content, confirm, dismiss };
   return render ? (
     <CustomPrompt key={key} render={render} prompt={prompt} />
   ) : (

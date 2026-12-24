@@ -19,7 +19,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const texts = { title: "Title", message: "Message", confirmLabel: "Yes", dismissLabel: "No" };
+const content = {
+  title: "Title",
+  message: "Message",
+  confirmLabel: "Yes",
+  dismissLabel: "No",
+  permissions: ["camera"],
+};
 
 function createSlot() {
   const slot = createPromptSlot();
@@ -27,7 +33,7 @@ function createSlot() {
   const open = (kind: PromptKind = "prePrompt", isCustom = false) => {
     const handlers = { onShown: vi.fn(), onConfirm: vi.fn(), onMissingHost: vi.fn() };
     const render = isCustom ? () => null : undefined;
-    const opened = slot.open({ kind, prompt: { ...texts, render }, ...handlers });
+    const opened = slot.open({ kind, prompt: { ...content, render }, ...handlers });
     const prompt = { ...handlers, close: opened.close, outcome: "none" as PromptOutcome | "none" };
     void opened.outcome.then((outcome) => {
       prompt.outcome = outcome;
@@ -74,7 +80,7 @@ describe("a prompt", () => {
     const { slot, host, open, view } = createSlot();
     slot.addHost(host);
     const prompt = open();
-    slot.redraw((kind) => ({ ...texts, title: kind }));
+    slot.redraw((kind) => ({ ...content, title: kind }));
     expect(view()?.prompt.title).toBe("prePrompt");
     slot.redraw(() => null);
     await flush();

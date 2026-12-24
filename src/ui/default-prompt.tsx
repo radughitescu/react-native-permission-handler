@@ -46,7 +46,7 @@ const THEMES = {
   },
 };
 
-function useOpenedModal(permissions: readonly string[], onNeverShown: () => void) {
+function useOpenedModal(names: string, onNeverShown: () => void) {
   const [moment, setMoment] = useState(1);
   const [isShown, setIsShown] = useState(false);
   const isWatched = Platform.OS === "ios" && process.env.NODE_ENV !== "test";
@@ -57,12 +57,12 @@ function useOpenedModal(permissions: readonly string[], onNeverShown: () => void
       if (moment < MOST_MOMENTS) return setMoment(moment + 1);
       reportMistake(
         "prompt-not-shown",
-        `iOS could not show the prompt for "${permissions.join(", ")}", because another modal is open. Close that modal first, or render the prompt inside of it.`,
+        `iOS could not show the prompt for "${names}", because another modal is open. Close that modal first, or render the prompt inside of it.`,
       );
       onNeverShown();
     });
     return watch.stop;
-  }, [isWatched, isShown, moment, permissions, onNeverShown]);
+  }, [isWatched, isShown, moment, names, onNeverShown]);
 
   return {
     attempt: Math.ceil(moment / MOMENTS_PER_ATTEMPT),
@@ -77,7 +77,7 @@ interface DefaultPromptProps {
 
 export function DefaultPrompt({ prompt, onNeverShown }: DefaultPromptProps) {
   const { title, message, confirmLabel, dismissLabel, permissions, confirm, dismiss } = prompt;
-  const { attempt, markAsShown } = useOpenedModal(permissions, onNeverShown);
+  const { attempt, markAsShown } = useOpenedModal(permissions.join(", "), onNeverShown);
   const theme = THEMES[useColorScheme() === "dark" ? "dark" : "light"];
   const accent = readConfig().accentColor ?? theme.accent;
 

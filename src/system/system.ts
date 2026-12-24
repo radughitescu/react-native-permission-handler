@@ -50,6 +50,7 @@ const KNOWN_NAMES = [
 ];
 
 const WIDENED_BY_ANDROID = new Set(["photos", "videos", "location"]);
+const WIDENED_BY_IOS = new Set(["photos", "videos", "contacts"]);
 
 function platformVersion(): number {
   return Number.parseInt(String(Platform.Version), 10) || 0;
@@ -218,9 +219,13 @@ function findNativePicker(name: string): (() => Promise<void>) | undefined {
   return name === "contacts" ? rnp?.openContactPicker : undefined;
 }
 
+export function canWiden(name: string): boolean {
+  return (Platform.OS === "android" ? WIDENED_BY_ANDROID : WIDENED_BY_IOS).has(name);
+}
+
 export async function openWiderAccess(name: string): Promise<boolean> {
   const isAndroid = Platform.OS === "android";
-  const askAgain = isAndroid && WIDENED_BY_ANDROID.has(name) ? findStep(name).request : null;
+  const askAgain = isAndroid && canWiden(name) ? findStep(name).request : null;
   const open = findExpoPicker(name) ?? findNativePicker(name) ?? askAgain;
   if (!open) return false;
   const startedAt = Date.now();

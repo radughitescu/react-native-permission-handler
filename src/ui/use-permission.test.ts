@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catchRejections, resetHarness, spyOnConsole } from "../../test/harness";
 import { Phone, pass, settle } from "../../test/phone";
-import type { PermissionEvent, PermissionOptions } from "../types";
+import type { PermissionEvent, PermissionOptions, PromptProps } from "../types";
 
 vi.mock("react-native", async () => (await import("../../test/harness")).reactNative);
 vi.mock("../system/load-package", async () => (await import("../../test/phone")).packageLoader);
@@ -303,7 +303,7 @@ describe.each(PHONES)("on %s with %s", (os, source) => {
       expect(phone.requests).toEqual(["microphone"]);
     });
 
-    it("names what is blocked, and goes on without another explanation", async () => {
+    it("names what is blocked, and explains before the first dialog", async () => {
       phone.set("microphone", "refused");
       const both = openPermission(["camera", "microphone"], withPrePrompt);
       const answer = await both.request();
@@ -317,11 +317,56 @@ describe.each(PHONES)("on %s with %s", (os, source) => {
       await both.tap("Open Settings");
       await phone.returnFromSettings(() => phone.set("microphone", "granted"));
       if (os === "ios") {
-        expect(phone.openDialog).toBe("camera");
+        expect(both.texts()).toEqual([]);
+        await pass(600);
+        expect(phone.dialogs).toEqual([]);
+        expect(both.texts()[0]).toBe("Scan codes");
+        await both.tap("Continue");
         await phone.allow();
       }
       expect(answer.value).toBe(true);
       expect(both.texts()).toEqual([]);
+      expect(phone.dialogs).toEqual(["camera"]);
+    });
+
+    it("asks the app for a prompt about what is blocked, and for nothing else", async () => {
+      const render = vi.fn(({ permissions }: PromptProps) => permissions.join(" and "));
+      const blockedPrompt = vi.fn(() => ({ render }));
+      configurePermissions({ blockedPrompt });
+      phone.set("microphone", "refused");
+      const both = openPermission(["camera", "microphone"]);
+      await both.request();
+      if (os === "android") {
+        await phone.allow();
+        await settle();
+      }
+      expect(both.texts()).toEqual(["microphone"]);
+      expect(blockedPrompt).toHaveBeenLastCalledWith(["microphone"]);
+    });
+
+    it("closes the way to Settings before the next dialog", async () => {
+      phone.set("camera", "refused");
+      const both = openPermission(["camera", "microphone"]);
+      await both.request();
+      expect(both.texts()[0]).toBe("Camera access is off");
+      await both.tap("Open Settings");
+      await phone.returnFromSettings(() => phone.set("camera", "granted"));
+      expect(phone.openDialog).toBe("microphone");
+      expect(both.texts()).toEqual([]);
+    });
+
+    it("names what is still blocked after a visit to Settings", async () => {
+      phone.set("camera", "refused");
+      phone.set("microphone", "refused");
+      const both = openPermission(["camera", "microphone"]);
+      await both.request();
+      expect(both.texts()[0]).toBe(
+        os === "ios" ? "Camera and microphone access is off" : "Camera access is off",
+      );
+      await both.tap("Open Settings");
+      await phone.returnFromSettings(() => phone.set("camera", "granted"));
+      await settle();
+      expect(both.texts()[0]).toBe("Microphone access is off");
     });
 
     it("asks once for a permission that is listed twice", async () => {

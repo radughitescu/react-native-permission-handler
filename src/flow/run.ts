@@ -50,6 +50,11 @@ export function startRun(context: RunContext): Run {
 
   const wasRefusedElsewhere = () => wasJustRefused || countRefusals(ids) !== refusalsBefore;
 
+  const closePrompt = () => {
+    latestPrompt?.close();
+    latestPrompt = null;
+  };
+
   const giveWay = () => {
     if (slot?.isIgnored()) latestPrompt?.close();
   };
@@ -91,7 +96,10 @@ export function startRun(context: RunContext): Run {
   async function present(kind: PromptKind): Promise<PromptOutcome | "changed"> {
     const prompt = slot && findPrompt(kind);
     if (!prompt) return "gone";
-    if (latestPrompt?.kind !== kind) {
+    if (latestPrompt?.kind === kind) {
+      slot.redraw(findPrompt);
+    } else {
+      closePrompt();
       const pause = pauseBeforePrompt();
       if (pause) {
         await pause;
@@ -115,7 +123,6 @@ export function startRun(context: RunContext): Run {
   }
 
   async function offerSettings(): Promise<boolean> {
-    needsPrePrompt = false;
     const outcome = await present("blockedPrompt");
     if (outcome === "changed") return true;
     if (outcome === "dismissed") {
@@ -126,6 +133,7 @@ export function startRun(context: RunContext): Run {
   }
 
   async function ask(step: SystemStep): Promise<boolean> {
+    if (statusOfStep(step.id) !== "blocked") closePrompt();
     const result = await askSystem(step, () => {
       isAbandoned = true;
       releaseTurn();

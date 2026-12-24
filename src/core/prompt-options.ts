@@ -2,6 +2,7 @@ import type { PermissionOptions, PermissionsConfig, PromptOptions, PromptTexts }
 import { type PromptKind, defaultTexts } from "./prompt-texts";
 
 export interface ResolvedPrompt extends PromptTexts {
+  permissions: readonly string[];
   render?: PromptOptions["render"];
 }
 
@@ -14,7 +15,7 @@ export interface PromptContext {
 type OwnOptions = PermissionOptions[PromptKind];
 type SharedOptions = PermissionsConfig[PromptKind];
 
-function merge(defaults: PromptTexts, ...layers: readonly PromptOptions[]): ResolvedPrompt {
+function merge(defaults: ResolvedPrompt, ...layers: readonly PromptOptions[]): ResolvedPrompt {
   const merged: ResolvedPrompt = { ...defaults };
   for (const { title, message, confirmLabel, dismissLabel, render } of layers) {
     if (title !== undefined) merged.title = title;
@@ -35,7 +36,7 @@ export function resolvePrompt(
   if (own === false) return null;
   const options: PromptOptions = own ?? {};
   const app = typeof shared === "function" ? shared(permissions) : shared;
-  const prompt = merge(defaultTexts(kind, steps, os), app || {}, options);
+  const prompt = merge({ ...defaultTexts(kind, steps, os), permissions }, app || {}, options);
 
   if (kind === "prePrompt") {
     const hasTexts = prompt.title !== "" && prompt.message !== "";

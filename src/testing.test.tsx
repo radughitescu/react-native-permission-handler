@@ -1,6 +1,6 @@
 import { act } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { render, resetHarness } from "../test/harness";
+import { reactNative, render, resetHarness } from "../test/harness";
 import type { AnyPermission, CustomPermission } from "./types";
 
 vi.mock("react-native", async () => (await import("../test/harness")).reactNative);
@@ -181,6 +181,27 @@ describe("mockPermissions", () => {
     await act(async () => text?.props.onPress());
     expect(permissions.settingsVisits).toBe(1);
     expect(permissions.dialogs).toEqual([]);
+  });
+
+  it.each([
+    ["ios", "photos", { dialogs: ["photos"], settingsVisits: 0 }],
+    ["ios", "contacts", { dialogs: ["contacts"], settingsVisits: 0 }],
+    ["ios", "location", { dialogs: [], settingsVisits: 1 }],
+    ["android", "photos", { dialogs: ["photos"], settingsVisits: 0 }],
+    ["android", "contacts", { dialogs: [], settingsVisits: 1 }],
+    ["android", "location", { dialogs: ["location"], settingsVisits: 0 }],
+  ] as const)("gives more access as %s does: %s", async (os, name, expected) => {
+    reactNative.Platform.OS = os;
+    const permissions = mockPermissions();
+    await permissions.setStatus(name, "limited");
+    const root = render(
+      <PermissionGate permission={name} fallback={null}>
+        {({ requestMore }) => <Text onPress={requestMore}>More</Text>}
+      </PermissionGate>,
+    );
+    const [text] = root.root.findAll((node) => String(node.type) === "Text");
+    await act(async () => text?.props.onPress());
+    expect(permissions).toMatchObject(expected);
   });
 
   it.each([true, false])(

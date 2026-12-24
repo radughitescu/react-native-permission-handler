@@ -32,7 +32,7 @@ export function usePermission<const P extends AnyPermission>(
     () => ({
       ...view,
       isGranted: hasAccess(view.status),
-      prompt: createElement(PromptHost, { slot: flow.slot, permissions: flow.names }),
+      prompt: createElement(PromptHost, { slot: flow.slot }),
       request: flow.request,
       check: flow.check,
       openSettings: flow.openSettings,
