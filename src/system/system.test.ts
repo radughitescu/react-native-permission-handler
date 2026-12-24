@@ -448,6 +448,17 @@ describe("without any package", () => {
     );
   });
 
+  it.each([
+    ["test", true],
+    ["development", false],
+  ])("points to the mock only in a test: %s", async (environment, isExpected) => {
+    vi.stubEnv("NODE_ENV", environment);
+    await checkAll("camera");
+    vi.unstubAllEnvs();
+    const message = String(consoleError.mock.calls[0]?.[0]);
+    expect(message.includes("In a test, call mockPermissions()")).toBe(isExpected);
+  });
+
   it("does not suggest react-native-permissions on the web", async () => {
     on("web", 0);
     expect(await checkAll("notifications")).toEqual(["unavailable"]);

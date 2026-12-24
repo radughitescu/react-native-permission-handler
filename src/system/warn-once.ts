@@ -14,7 +14,15 @@ export type Problem =
   | "empty-list"
   | "package-failed";
 
+const SOLVED_BY_THE_MOCK = new Set<Problem>(["no-package", "package-failed"]);
+
 const shown = new Set<string>();
+
+function adviceFor(problem: Problem): string {
+  return process.env.NODE_ENV === "test" && SOLVED_BY_THE_MOCK.has(problem)
+    ? "\nIn a test, call mockPermissions() from react-native-permission-handler/testing first."
+    : "";
+}
 
 function show(
   log: (...parts: unknown[]) => void,
@@ -25,7 +33,7 @@ function show(
   if (process.env.NODE_ENV === "production" || shown.has(message)) return;
   shown.add(message);
   log(
-    `[react-native-permission-handler] ${message}\nHelp: ${TROUBLESHOOTING}#${problem}`,
+    `[react-native-permission-handler] ${message}${adviceFor(problem)}\nHelp: ${TROUBLESHOOTING}#${problem}`,
     ...details,
   );
 }
