@@ -10,6 +10,7 @@ type Os = "ios" | "android";
 
 const HUMAN_MS = 2_000;
 const SYSTEM_MS = 100;
+const NATIVE_PATIENCE_MS = 250;
 
 const NATIVE_NAMES: Record<Os, Record<string, readonly string[]>> = {
   ios: {
@@ -59,6 +60,7 @@ export class Phone {
   readonly requests: string[] = [];
   readonly pickers: string[] = [];
   settingsVisits = 0;
+  openingMs = 0;
   isSilent = false;
   #access = new Map<string, Access>();
   #refusals = new Map<string, number>();
@@ -151,6 +153,22 @@ export class Phone {
     setAppState("background");
   }
 
+  async #openDialog(name: string) {
+    this.dialogs.push(name);
+    const choice = await new Promise<Choice>((close) => {
+      this.#dialog = { name, close };
+    });
+    this.#dialog = null;
+    this.#decide(name, choice);
+  }
+
+  async #openLate(name: string) {
+    await wait(this.openingMs);
+    setAppState("inactive");
+    await this.#openDialog(name);
+    setAppState("active");
+  }
+
   #read(name: string): Access {
     return this.#access.get(name) ?? "undetermined";
   }
@@ -182,20 +200,21 @@ export class Phone {
       return;
     }
     const isAsked = this.#canAsk(name);
+    if (isAsked && name === "backgroundLocation" && this.openingMs > NATIVE_PATIENCE_MS) {
+      void this.#openLate(name);
+      await wait(NATIVE_PATIENCE_MS);
+      this.#isFlagged.add(name);
+      return;
+    }
     if (this.os === "android") setAppState("background");
     else if (isAsked) setAppState("inactive");
 
     if (isAsked) {
-      this.dialogs.push(name);
-      const choice = await new Promise<Choice>((close) => {
-        this.#dialog = { name, close };
-      });
-      this.#dialog = null;
-      this.#decide(name, choice);
+      await this.#openDialog(name);
     } else if (this.os === "android") {
       await wait(SYSTEM_MS);
     } else if (name === "backgroundLocation" && this.#read(name) === "undetermined") {
-      await wait(this.source === "expo" ? 1_500 : 250);
+      await wait(this.source === "expo" ? 1_500 : NATIVE_PATIENCE_MS);
       this.#access.set(name, "refused");
     }
     if (this.os === "android" && !this.#hasAccess(name) && !this.#hasRationale(name)) {
@@ -213,7 +232,9 @@ export class Phone {
     const access = this.#read(name);
     if (access === "limited") return "limited";
     if (this.#hasAccess(name)) return "granted";
-    if (this.os === "ios") return access === "refused" ? "blocked" : "denied";
+    if (this.os === "ios") {
+      return access === "refused" || this.#isFlagged.has(name) ? "blocked" : "denied";
+    }
     return isAnswer && !this.#hasRationale(name) ? "blocked" : "denied";
   }
 

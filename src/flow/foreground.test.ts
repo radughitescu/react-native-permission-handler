@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetHarness, setAppState } from "../../test/harness";
+import { countAppStateListeners, resetHarness, setAppState } from "../../test/harness";
 
 vi.mock("react-native", async () => (await import("../../test/harness")).reactNative);
 
-import { onReturnToForeground, watchForeground, whenActive } from "./foreground";
+import { onReturnToForeground, seesAbsence, watchForeground, whenActive } from "./foreground";
 
 beforeEach(() => vi.useFakeTimers());
 
@@ -52,6 +52,39 @@ describe("whenActive", () => {
     setAppState("active");
     expect(await result).toBe("done");
     expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("seesAbsence", () => {
+  const watchFor = (ms: number) => {
+    const seen = { result: null as boolean | null };
+    void seesAbsence(ms).then((result) => {
+      seen.result = result;
+    });
+    return seen;
+  };
+
+  it("is over when the time has passed in the foreground", async () => {
+    const seen = watchFor(1_000);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(seen.result).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen.result).toBe(false);
+    expect(countAppStateListeners()).toBe(0);
+  });
+
+  it.each([true, false])("waits for the return (away from the start: %s)", async (isAway) => {
+    if (isAway) setAppState("inactive");
+    const seen = watchFor(1_000);
+    await vi.advanceTimersByTimeAsync(500);
+    if (!isAway) setAppState("inactive");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(seen.result).toBeNull();
+
+    setAppState("active");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.result).toBe(true);
+    expect(countAppStateListeners()).toBe(0);
   });
 });
 

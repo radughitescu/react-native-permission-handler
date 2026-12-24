@@ -1,10 +1,14 @@
 import { hasAccess } from "../core/status";
-import { FASTEST_HUMAN_ACTION_MS, LONGEST_SILENCE_MS } from "../core/timing";
+import {
+  FASTEST_HUMAN_ACTION_MS,
+  LONGEST_DIALOG_OPENING_MS,
+  LONGEST_SILENCE_MS,
+} from "../core/timing";
 import type { SystemAnswer, SystemStep } from "../system/system";
 import { giveHint, reportMistake } from "../system/warn-once";
 import type { CheckedStatus } from "../types";
 import { emit } from "./config";
-import { watchForeground, whenActive } from "./foreground";
+import { seesAbsence, watchForeground, whenActive } from "./foreground";
 import { checkSteps, learnAnswer, statusOfStep, wasRefused } from "./statuses";
 
 export interface DialogResult {
@@ -47,6 +51,11 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
       return dialogProof === "status" || watch.wasAway();
     };
 
+    const seesLateDialog = async () => {
+      const timeLeft = askedAt + LONGEST_DIALOG_OPENING_MS - Date.now();
+      return dialogProof === "absence" && timeLeft > 0 && seesAbsence(timeLeft);
+    };
+
     const findAccess = async (): Promise<CheckedStatus | null> => {
       await checkSteps([step]);
       const status = statusOfStep(id);
@@ -61,6 +70,7 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
       const found = await findAccess();
       if (found) return conclude(found, wasAway);
       if (isAndroid) return conclude(wasAway ? "denied" : "blocked", wasAway);
+      if (statusOfStep(id) === "blocked") return conclude("blocked", false);
       if (isOver) return;
       reportMistake(
         "no-answer-on-ios",
@@ -72,8 +82,9 @@ function request(step: SystemStep, onSilence: () => void): Promise<DialogResult 
     const receive = async ({ status, sawDialog = didDialogAppear() }: SystemAnswer) => {
       if (isOver) return checkSteps([step]);
       watch.stop();
-      const found = hasAccess(status) ? status : await findAccess();
-      conclude(found ?? status, sawDialog);
+      if (hasAccess(status)) return conclude(status, sawDialog);
+      const appeared = sawDialog || (await seesLateDialog());
+      conclude((await findAccess()) ?? status, appeared);
     };
 
     const fail = async (error: unknown) => {

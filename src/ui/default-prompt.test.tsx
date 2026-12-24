@@ -150,8 +150,10 @@ describe("the default prompt", () => {
 });
 
 describe("a modal that iOS does not show", () => {
-  const showLast = (screen: ReturnType<typeof open>) =>
-    act(async () => screen.find("Modal")[0]?.props.onShow());
+  const modalOf = (screen: ReturnType<typeof open>) => screen.find("Modal")[0];
+  const passMoments = async (count: number) => {
+    for (let moment = 0; moment < count; moment += 1) await pass(500);
+  };
 
   beforeEach(() => vi.stubEnv("NODE_ENV", "development"));
 
@@ -159,23 +161,36 @@ describe("a modal that iOS does not show", () => {
     const screen = open("prePrompt");
     const seen = new Set<ReactTestInstance | undefined>();
     for (let second = 0; second < 3; second += 1) {
-      seen.add(screen.find("Modal")[0]);
+      const modal = modalOf(screen);
+      seen.add(modal);
+      await passMoments(1);
+      expect(modalOf(screen) === modal).toBe(true);
       expect(screen.onNeverShown).not.toHaveBeenCalled();
-      await pass(1_000);
+      await passMoments(1);
     }
     expect(seen.size).toBe(3);
     expect(screen.onNeverShown).toHaveBeenCalledTimes(1);
-    await pass(10_000);
+    await passMoments(10);
     expect(screen.onNeverShown).toHaveBeenCalledTimes(1);
   });
 
-  it("is left alone once iOS shows it", async () => {
+  it.each(["onOrientationChange", "onShow"])("is left alone once iOS sends %s", async (event) => {
     const screen = open("prePrompt");
-    await pass(1_000);
-    const [modal] = screen.find("Modal");
-    await showLast(screen);
-    await pass(10_000);
-    expect(screen.find("Modal")[0]).toBe(modal);
+    await passMoments(1);
+    const modal = modalOf(screen);
+    await act(async () => modal?.props[event]());
+    await passMoments(10);
+    expect(modalOf(screen) === modal).toBe(true);
+    expect(screen.onNeverShown).not.toHaveBeenCalled();
+  });
+
+  it("is left alone when JavaScript was busy while iOS showed it", async () => {
+    const screen = open("prePrompt");
+    const modal = modalOf(screen);
+    await pass(5_000);
+    await act(async () => modal?.props.onShow());
+    await passMoments(10);
+    expect(modalOf(screen) === modal).toBe(true);
     expect(screen.onNeverShown).not.toHaveBeenCalled();
   });
 
@@ -190,7 +205,7 @@ describe("a modal that iOS does not show", () => {
     if (place === "android") useAndroid();
     else vi.stubEnv("NODE_ENV", "test");
     const screen = open("prePrompt");
-    for (let second = 0; second < 5; second += 1) await pass(1_000);
+    await passMoments(10);
     expect(screen.onNeverShown).not.toHaveBeenCalled();
   });
 

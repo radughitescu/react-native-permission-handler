@@ -474,6 +474,22 @@ describe.each(IPHONES)("a refusal on %s with %s", (os, source) => {
   });
 });
 
+it("does not cover a dialog that opens after the answer: background location on iOS", async () => {
+  const phone = new Phone("ios", "react-native-permissions");
+  phone.openingMs = 700;
+  const background = openPermission("backgroundLocation");
+  const answer = await background.request();
+  await phone.allow();
+  await pass(700);
+  expect(phone.openDialog).toBe("backgroundLocation");
+  expect(background.texts()).toEqual([]);
+
+  await phone.refuse();
+  expect(answer.value).toBe(false);
+  await pass(5_000);
+  expect(background.texts()).toEqual([]);
+});
+
 describe.each(ANDROIDS)("a refusal on %s with %s", (os, source) => {
   let phone: Phone;
 

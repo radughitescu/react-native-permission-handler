@@ -18,8 +18,9 @@ import { watchForeground } from "../flow/foreground";
 import { reportMistake } from "../system/warn-once";
 import type { PromptProps } from "../types";
 
-const LONGEST_OPENING_MS = 1_000;
-const MOST_ATTEMPTS = 3;
+const MOMENT_MS = 500;
+const MOMENTS_PER_ATTEMPT = 2;
+const MOST_MOMENTS = 6;
 
 const EVERY_ORIENTATION: ModalProps["supportedOrientations"] = [
   "portrait",
@@ -47,14 +48,14 @@ const THEMES = {
 };
 
 function useOpenedModal(permissions: readonly string[], onNeverShown: () => void) {
-  const [attempt, setAttempt] = useState(1);
+  const [moment, setMoment] = useState(1);
   const [isShown, setIsShown] = useState(false);
   const isWatched = Platform.OS === "ios" && process.env.NODE_ENV !== "test";
 
   useEffect(() => {
     if (!isWatched || isShown) return;
-    const watch = watchForeground(LONGEST_OPENING_MS, () => {
-      if (attempt < MOST_ATTEMPTS) return setAttempt(attempt + 1);
+    const watch = watchForeground(MOMENT_MS, () => {
+      if (moment < MOST_MOMENTS) return setMoment(moment + 1);
       reportMistake(
         "prompt-not-shown",
         `iOS could not show the prompt for "${permissions.join(", ")}", because another modal is open. Close that modal first, or render the prompt inside of it.`,
@@ -62,9 +63,12 @@ function useOpenedModal(permissions: readonly string[], onNeverShown: () => void
       onNeverShown();
     });
     return watch.stop;
-  }, [isWatched, isShown, attempt, permissions, onNeverShown]);
+  }, [isWatched, isShown, moment, permissions, onNeverShown]);
 
-  return { attempt, markAsShown: () => setIsShown(true) };
+  return {
+    attempt: Math.ceil(moment / MOMENTS_PER_ATTEMPT),
+    markAsShown: () => setIsShown(true),
+  };
 }
 
 interface DefaultPromptProps {
@@ -88,6 +92,7 @@ export function DefaultPrompt({ kind, prompt, onNeverShown }: DefaultPromptProps
       animationType="fade"
       supportedOrientations={EVERY_ORIENTATION}
       onRequestClose={dismiss}
+      onOrientationChange={markAsShown}
       onShow={markAsShown}
     >
       <View style={styles.backdrop}>

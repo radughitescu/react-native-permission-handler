@@ -1,2 +1,3 @@
 export const LONGEST_SILENCE_MS = 5_000;
 export const FASTEST_HUMAN_ACTION_MS = 1_000;
+export const LONGEST_DIALOG_OPENING_MS = 1_500;

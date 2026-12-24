@@ -28,6 +28,20 @@ export function whenActive<T>(run: () => Promise<T>): Promise<T> {
   });
 }
 
+export function seesAbsence(withinMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const end = (wasAway: boolean) => {
+      clearTimeout(timer);
+      stop();
+      resolve(wasAway);
+    };
+    const stop = onReturnToForeground(() => end(true));
+    const timer = setTimeout(() => {
+      if (!isAway(AppState.currentState)) end(false);
+    }, withinMs);
+  });
+}
+
 export interface ForegroundWatch {
   wasAway: () => boolean;
   stop: () => void;

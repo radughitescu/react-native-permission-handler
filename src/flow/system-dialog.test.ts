@@ -117,18 +117,59 @@ describe("whether a dialog appeared", () => {
     expect(conditionOfStep("camera")).toBe(sawDialog ? "doubtful" : "blocked");
   });
 
-  it("follows from the pause of the app where iOS can refuse in silence", async () => {
-    const silent = askWithAnswer({ dialogProof: "absence" });
-    await vi.advanceTimersByTimeAsync(1_500);
-    await silent.reply("blocked");
-    expect(silent.result).toMatchObject({ sawDialog: false });
+  describe("follows from the pause of the app where iOS can refuse in silence", () => {
+    it("after an answer that took its time", async () => {
+      const silent = askWithAnswer({ dialogProof: "absence" });
+      await vi.advanceTimersByTimeAsync(1_500);
+      await silent.reply("blocked");
+      expect(silent.result).toMatchObject({ sawDialog: false });
 
-    const seen = askWithAnswer({ dialogProof: "absence" });
-    setAppState("inactive");
-    await vi.advanceTimersByTimeAsync(1_500);
-    setAppState("active");
-    await seen.reply("blocked");
-    expect(seen.result).toMatchObject({ sawDialog: true });
+      const seen = askWithAnswer({ dialogProof: "absence" });
+      setAppState("inactive");
+      await vi.advanceTimersByTimeAsync(300);
+      setAppState("active");
+      await seen.reply("blocked");
+      expect(seen.result).toMatchObject({ sawDialog: true });
+    });
+
+    it("after an answer that comes before the dialog had time to open", async () => {
+      const asked = askWithAnswer({ dialogProof: "absence" });
+      await vi.advanceTimersByTimeAsync(250);
+      await asked.reply("blocked");
+      await vi.advanceTimersByTimeAsync(1_249);
+      expect(asked.result).toBe("none");
+      expect(statusOfStep("camera")).toBe("unknown");
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(asked.result).toEqual({ status: "blocked", sawDialog: false });
+      expect(countAppStateListeners()).toBe(0);
+    });
+
+    it.each(["granted", "blocked"] as const)(
+      "after a dialog that opens later than the answer: %s",
+      async (status) => {
+        const check = vi.fn(async (): Promise<CheckedStatus> => "blocked");
+        const asked = askWithAnswer({ dialogProof: "absence", check });
+        await vi.advanceTimersByTimeAsync(250);
+        await asked.reply("blocked");
+        await vi.advanceTimersByTimeAsync(500);
+        setAppState("inactive");
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(asked.result).toBe("none");
+
+        check.mockResolvedValue(status);
+        setAppState("active");
+        await flush();
+        expect(asked.result).toEqual({ status, sawDialog: true });
+        expect(countAppStateListeners()).toBe(0);
+      },
+    );
+
+    it("not after access", async () => {
+      const asked = askWithAnswer({ dialogProof: "absence" });
+      await asked.reply("granted");
+      expect(asked.result).toEqual({ status: "granted", sawDialog: false });
+    });
   });
 
   it("can be part of the answer", async () => {
@@ -229,6 +270,14 @@ describe("a silent system on iOS", () => {
 
     expect(asked.result).toEqual({ status: "denied", sawDialog: false });
     expect(output.errors()[0]).toMatch(/"camera".*Info\.plist.*#no-answer-on-ios/s);
+  });
+
+  it("means that no dialog is left, when a check reports the permission as blocked", async () => {
+    const asked = askWithAnswer({ check: async () => "blocked" });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(asked.result).toEqual({ status: "blocked", sawDialog: false });
+    expect(output.all()).toEqual([]);
   });
 
   it("is not given up after a dialog, because a picker can follow it", async () => {
@@ -340,6 +389,7 @@ describe("an app that is not active", () => {
     expect(asked.step.request).toHaveBeenCalledTimes(1);
 
     await asked.reply("blocked");
+    await vi.advanceTimersByTimeAsync(1_500);
     expect(asked.result).toEqual({ status: "blocked", sawDialog: false });
   });
 });
