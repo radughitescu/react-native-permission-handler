@@ -43,7 +43,7 @@ pre-prompt, and a development build logs an error.
 | `status` | [`PermissionStatus`](./permissions.md#permissionstatus) | The status now. It is `unknown` until the first check has finished. For a list, it is the status that stands in the way the most. |
 | `statuses` | `Record<Name, PermissionStatus>` | The status of each permission, by name. |
 | `isGranted` | `boolean` | `true` when the status is `granted` or `limited`. For a list, `true` when this is so for each permission. |
-| `prompt` | `ReactNode` | The prompts of `request()`. Render it anywhere on the screen. It shows nothing while no prompt is open. |
+| `prompt` | `ReactElement` | The prompts of `request()`. Render it anywhere on the screen. It shows nothing while no prompt is open. |
 | `request` | `() => Promise<boolean>` | Asks for the permission, with the prompts and dialogs that this takes. Resolves with `true` when there is access, and with `false` when there is none. Never rejects. |
 | `check` | `() => Promise<PermissionStatus>` | Reads the status again, and opens nothing. The library does this by itself when a component mounts and when the user returns to the app. |
 | `openSettings` | `() => Promise<void>` | Opens the settings page of the app. |

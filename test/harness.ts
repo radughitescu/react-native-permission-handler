@@ -1,5 +1,5 @@
 import * as React from "react";
-import { type ComponentType, type ReactNode, createElement } from "react";
+import { type ComponentType, Fragment, type ReactNode, createElement } from "react";
 import { type ReactTestRenderer, act, create } from "react-test-renderer";
 import { vi } from "vitest";
 import type { SystemStep } from "../src/system/system";
@@ -129,7 +129,7 @@ export function catchRejections() {
 }
 
 function Wrapper(props: { children?: ReactNode }) {
-  return props.children;
+  return createElement(Fragment, null, props.children);
 }
 
 export function render(element: ReactNode) {

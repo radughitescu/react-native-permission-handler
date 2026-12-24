@@ -10,9 +10,9 @@ import { nativePlan } from "../src/system/native-plan";
 import { compile } from "./compile";
 
 const APP = `
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
-type Component<Props = object> = (props: Props) => ReactNode;
+type Component<Props = object> = (props: Props) => ReactElement;
 type Matchers = { toBe: (value: unknown) => void; toBeOnTheScreen: () => void };
 
 declare global {
@@ -80,7 +80,7 @@ declare module "@testing-library/react-native" {
   export const userEvent: { press: (element: object) => Promise<void> };
 }
 declare module "*/scanner-screen" {
-  export const ScannerScreen: () => import("react").ReactNode;
+  export const ScannerScreen: () => import("react").ReactElement;
 }
 `;
 

@@ -139,7 +139,7 @@ one.
 
 ## Requirements
 
-- React Native 0.76 or later, React 18 or later
+- React Native 0.76 or later, React 18 or later, TypeScript 5.0 or later if you use it
 - For Expo modules: SDK 52 or later. For `react-native-permissions`: 4.0.0 or later.
 
 Coming from 0.10.0? The [changelog](./CHANGELOG.md) shows what replaces what.

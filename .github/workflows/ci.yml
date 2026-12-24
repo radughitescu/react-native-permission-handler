@@ -38,6 +38,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Compile types and samples with TypeScript 5.0
+        if: matrix.react-native == '0.76'
+        run: |
+          npm install --no-save typescript@5.0.4
+          npm run typecheck
+          npx vitest run test/types.test.ts test/docs.test.ts
 
   expo:
     name: Expo without react-native-permissions

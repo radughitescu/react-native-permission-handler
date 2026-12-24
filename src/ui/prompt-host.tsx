@@ -7,7 +7,7 @@ function CustomPrompt({
   render,
   prompt,
 }: { render: (prompt: PromptProps) => ReactNode; prompt: PromptProps }) {
-  return render(prompt);
+  return <>{render(prompt)}</>;
 }
 
 export function PromptHost({

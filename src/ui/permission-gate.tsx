@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 import { reportMistake } from "../system/warn-once";
 import type { AnyPermission, NameOf, Permission, PermissionOptions } from "../types";
 import { usePermission } from "./use-permission";
@@ -26,7 +26,7 @@ export function PermissionGate<const P extends AnyPermission>({
   requestOnMount = true,
   fallback,
   children,
-}: PermissionGateProps<P>): ReactNode {
+}: PermissionGateProps<P>): ReactElement {
   const access = usePermission(permission, { prePrompt, blockedPrompt });
   const { status, isGranted, prompt, request } = access;
   const lastAsked = useRef<unknown>(null);
@@ -47,7 +47,7 @@ export function PermissionGate<const P extends AnyPermission>({
     );
   }, [lacksFallback, names]);
 
-  if (isGranted) return renderContent(children, access);
+  if (isGranted) return <>{renderContent(children, access)}</>;
   return (
     <>
       {prompt}

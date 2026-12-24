@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { ColorValue } from "react-native";
 
 export type PermissionStatus =
@@ -66,11 +66,11 @@ export type NameOf<P extends AnyPermission> = P extends string
     : never;
 
 interface ButtonLabels {
-  confirmLabel: string;
-  dismissLabel: string;
+  confirmLabel?: string;
+  dismissLabel?: string;
 }
 
-export interface PromptTexts extends ButtonLabels {
+export interface PromptTexts extends Required<ButtonLabels> {
   title: string;
   message: string;
 }
@@ -85,12 +85,12 @@ export interface PromptOptions extends Partial<PromptTexts> {
   render?: (prompt: PromptProps) => ReactNode;
 }
 
-interface PrePromptWithTexts extends Partial<ButtonLabels> {
+interface PrePromptWithTexts extends ButtonLabels {
   title: string;
   message: string;
 }
 
-interface PrePromptWithRender extends Partial<ButtonLabels> {
+interface PrePromptWithRender extends ButtonLabels {
   render: (prompt: PromptProps) => ReactNode;
 }
 
@@ -105,7 +105,7 @@ export interface Permission<Name extends string = string> {
   status: PermissionStatus;
   statuses: Readonly<Record<Name, PermissionStatus>>;
   isGranted: boolean;
-  prompt: ReactNode;
+  prompt: ReactElement;
   request: () => Promise<boolean>;
   check: () => Promise<PermissionStatus>;
   openSettings: () => Promise<void>;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 
 const IMPORTS = `
+  import type { ReactElement } from "react";
   import { Button } from "react-native";
   import {
     type CustomPermission, type ExpoPermission, PermissionGate, type PermissionStatus,
@@ -48,6 +49,11 @@ const GOOD = `
   export const gate = <PermissionGate permission="camera" fallback={null}>{null}</PermissionGate>;
 `;
 
+const TYPESCRIPT_5_0 = `
+  const gate: ReactElement = PermissionGate({ permission: "camera", fallback: null, children: 1 });
+  export const Prompt = (): ReactElement => usePermission("camera").prompt;
+`;
+
 const BAD: ReadonlyArray<[code: string, message: RegExp]> = [
   [`usePermission("camra");`, /"camra"/],
   [`usePermission(["camera", "mic"]);`, /"mic"/],
@@ -72,12 +78,17 @@ const BAD: ReadonlyArray<[code: string, message: RegExp]> = [
 describe("the types", () => {
   const sources = new Map([
     ["good.tsx", IMPORTS + GOOD],
+    ["typescript-5-0.tsx", IMPORTS + TYPESCRIPT_5_0],
     ...BAD.map(([code], index): [string, string] => [`bad-${index}.tsx`, IMPORTS + code]),
   ]);
   const problems = compile(sources);
 
   it("accept every way to use the library", () => {
     expect(problems.get("good.tsx")).toEqual([]);
+  });
+
+  it("make components that TypeScript 5.0 accepts, which wants elements", () => {
+    expect(problems.get("typescript-5-0.tsx")).toEqual([]);
   });
 
   it.each(BAD.map(([code, message], index) => ({ code, message, index })))(
