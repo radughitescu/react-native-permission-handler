@@ -46,8 +46,13 @@ declare global {
   };
   function initializeAds(options?: { personalized: boolean }): void;
   function readContacts(): Promise<string[]>;
-  function t(key: string): string;
+  function t(key: string, values?: Record<string, string>): string;
 
+  const jest: {
+    replaceProperty: (object: object, name: string, value: unknown) => void;
+    restoreAllMocks: () => void;
+  };
+  function afterEach(run: () => void): void;
   function test(name: string, run: () => Promise<void>): void;
   function expect(value: unknown): Matchers;
 }
@@ -75,7 +80,11 @@ declare module "expo-speech-recognition" {
 }
 declare module "@testing-library/react-native" {
   export function render(element: import("react").ReactNode): Promise<void>;
-  export const screen: { findByText: (text: string) => Promise<object> };
+  export function fireEvent(element: object, event: string, value: unknown): Promise<void>;
+  export const screen: {
+    findByText: (text: string) => Promise<object>;
+    getByRole: (role: string) => object;
+  };
   export const userEvent: { press: (element: object) => Promise<void> };
 }
 declare module "*/scanner-screen" {

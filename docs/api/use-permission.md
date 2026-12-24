@@ -80,7 +80,7 @@ The same as [`PromptOptions`](#promptoptions), but `title` and `message` are req
 
 | Member | Type | Description |
 |--------|------|-------------|
-| `permissions` | `readonly string[]` | The names that the prompt is about. |
+| `permissions` | `readonly string[]` | The names that the prompt is about: all of them in the pre-prompt, and only the blocked ones in the blocked prompt. |
 | `confirm` | `() => void` | Goes on to the system dialog or to Settings. |
 | `dismiss` | `() => void` | Closes the prompt. `request()` resolves with `false`. |
 
@@ -96,7 +96,7 @@ The texts of a prompt: `title`, `message`, `confirmLabel`, and `dismissLabel`, w
 ## Several permissions
 
 With a list, `request()` asks for one permission after the other and stops at the first refusal. The
-pre-prompt appears once, before the first dialog.
+pre-prompt appears once, before the first dialog. The blocked prompt names only what is blocked.
 
 ```tsx
 import { Button, Text, View } from "react-native";
@@ -126,6 +126,15 @@ export function CallButton({ startCall }: { startCall: () => void }) {
   );
 }
 ```
+
+A list that stands outside of the component needs `as const`, so that TypeScript keeps the names:
+
+```tsx
+const callPermissions = ["camera", "microphone"] as const;
+```
+
+To go on after a refusal, call `usePermission` once for each permission, as in the
+[video call](../recipes/video-call.md).
 
 ## Asking when a screen opens
 

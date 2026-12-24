@@ -50,14 +50,20 @@ import { configurePermissions } from "react-native-permission-handler";
 
 configurePermissions({
   prePrompt: { confirmLabel: t("continue"), dismissLabel: t("notNow") },
-  blockedPrompt: ([permission]) => ({
-    title: t(`permissions.${permission}.off`),
-    message: t(`permissions.${permission}.turnOn`),
-    confirmLabel: t("openSettings"),
-    dismissLabel: t("notNow"),
-  }),
+  blockedPrompt: (permissions) => {
+    const names = permissions.map((name) => t(`permissions.${name}`));
+    return {
+      title: t("accessIsOff"),
+      message: t("turnOnInSettings", { names: names.join(", ") }),
+      confirmLabel: t("openSettings"),
+      dismissLabel: t("notNow"),
+    };
+  },
 });
 ```
+
+The function receives the names that are blocked. One sentence, such as "Turn on {names} in Settings.",
+is enough for all permissions, also when two of them are blocked at once.
 
 With functions, the library asks for the texts each time that a prompt opens. When the language of your
 app can change, use them for both prompts.

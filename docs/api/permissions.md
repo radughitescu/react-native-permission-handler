@@ -45,7 +45,7 @@ package to install.
 |--------|---------|-------------|
 | `unknown` | The first check has not finished. | `false` |
 | `granted` | The app has access. | `true` |
-| `limited` | The app has a part of the access: some photos, some contacts, or the approximate location. | `true` |
+| `limited` | The app has a part of the access: some photos, some contacts, the approximate location, or notifications for a short time in an App Clip. | `true` |
 | `denied` | The app has no access, and the system dialog can still appear. This is the status before the first question, too. | `false` |
 | `blocked` | The app has no access, and the dialog does not appear any more. Only Settings can change that. | `false` |
 | `unavailable` | The device, the system version, or the app does not have the feature. | `false` |

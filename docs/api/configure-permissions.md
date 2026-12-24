@@ -27,20 +27,34 @@ A second call replaces the options that it names, and keeps the others.
 
 The options of a component win over the ones of the app.
 
-A function receives the names, and returns the options for them. Use it to keep the texts of the app in
-one place, for example for [translations](../guide/prompts.md#translations):
+A function receives the names, and returns the options for them. Use it to keep the reasons of the app
+in one place:
 
 ```tsx
 import { configurePermissions } from "react-native-permission-handler";
 
+const reasons = new Map([
+  ["camera", {
+    title: "Scan your ticket",
+    message: "The camera reads the code on your ticket.",
+  }],
+  ["camera, microphone", {
+    title: "Join the video call",
+    message: "The others see and hear you.",
+  }],
+]);
+
 configurePermissions({
-  prePrompt: ([permission]) => ({
-    title: t(`permissions.${permission}.title`),
-    message: t(`permissions.${permission}.message`),
-    confirmLabel: t("permissions.continue"),
-  }),
+  prePrompt: (permissions) => reasons.get(permissions.join(", ")),
 });
 ```
+
+For all other permissions, this function returns `undefined`. They have no pre-prompt then, and the
+system dialog opens directly.
+
+The function for `prePrompt` receives all names that a component asks for. The one for `blockedPrompt`
+receives only the names that are blocked, for example for
+[translations](../guide/prompts.md#translations).
 
 When your function throws, React Native logs the error, and `request()` resolves with `false`.
 

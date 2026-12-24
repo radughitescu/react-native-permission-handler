@@ -94,6 +94,9 @@ npm install react-native-permission-handler react-native-permissions
 
 After a refusal in the dialog, nothing else opens. The next tap on your button starts again.
 
+iOS ends an app when the user changes one of its permissions in Settings, except for the location and
+notifications. The app then starts again, and `request()` finds the access at the next tap.
+
 The explanation is optional. The status is shared by all components, and it is read again when the user
 returns to the app. [How it works](./docs/guide/how-it-works.md) covers each step, and the differences
 between iOS and Android.

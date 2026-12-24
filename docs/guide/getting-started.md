@@ -87,6 +87,9 @@ What a tap on the button does:
 
 After a refusal in the system dialog, nothing else opens. The next tap starts again.
 
+**Important:** iOS ends an app when the user changes one of its permissions in Settings, except for the
+location and notifications. The app then starts again, and `request()` finds the access at the next tap.
+
 The `prePrompt` is optional. Leave it out when the button already says what the permission is for. The
 prompt that offers Settings has texts for each permission, and you can
 [change them](./prompts.md).

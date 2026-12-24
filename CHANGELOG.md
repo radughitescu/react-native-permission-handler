@@ -56,18 +56,26 @@ const camera = usePermission("camera", {
 |--------|--------|
 | `usePermissionHandler({ permission, ... })` | `usePermission(permission, options)` |
 | `useMultiplePermissions({ permissions, ... })` | `usePermission(["camera", "microphone"], options)` |
+| `strategy: "parallel"`, `handlers` | One `usePermission()` for each permission |
 | `DefaultPrePrompt`, `DefaultBlockedPrompt` | Render `prompt` once |
 | `LimitedUpgradePrompt`, `requestFullAccess()` | A button that calls `requestMore()` |
 | `check()`, which opened the pre-prompt | `request()`. `check()` only reads the status. |
 | `request()`, which resolved with a status | `request()` resolves with `true` or `false`. The status is in `status`. |
-| `state`, `isBlocked`, `isDenied`, `isUnavailable`, `isLimited` | `status` |
+| `refresh()`, `reset()`, `resume()` | `request()`. Each call starts from the beginning. |
+| `dismiss()`, `dismissBlocked()` | The buttons of the prompt. A `render` of your own receives `dismiss`. |
+| `ui` | `prompt` |
+| `state`, `nativeStatus`, `isBlocked`, `isDenied`, `isUnavailable`, `isLimited` | `status` |
+| `isChecking` | `status === "unknown"` |
+| `allGranted` | `isGranted` |
+| `blockedPermissions`, `activePermission` | `statuses` |
 | `autoCheck: false` | Nothing. The hook asks only when you call `request()`. |
 | `recheckOnForeground` | Nothing. The status is read again each time the user returns. |
 | `requestTimeout`, `onTimeout` | Nothing. The library handles lost answers of Android 16. |
 | `skipPrePrompt: "android"` | `prePrompt: Platform.OS === "android" ? false : { ... }` |
-| `onGrant`, `onDeny`, `onBlock`, `onSettingsReturn` | The result of `request()` |
+| `onGrant`, `onDeny`, `onBlock`, `onSettingsReturn`, `onAllGranted` | The result of `request()` |
 | `debug` | `configurePermissions({ onEvent: console.log })` |
 | `metadata.locationAccuracy === "reduced"` | `status === "limited"` |
+| The types `PermissionHandlerResult`, `PermissionHandlerConfig` | `Permission`, `PermissionOptions` |
 
 **`PermissionGate`**
 
@@ -105,6 +113,7 @@ const camera = usePermission("camera", {
 | `setDefaultEngine()`, `createExpoEngine()`, `createRNPEngine()` | Nothing. The installed package is found. |
 | An engine of your own | A [`CustomPermission`](https://radughitescu.github.io/react-native-permission-handler/api/permissions#custompermission) |
 | `createTestingEngine()` from `/testing` | `mockPermissions()` from `/testing` |
+| `getRequestHistory()` | `dialogs` and `settingsVisits` |
 | `createNoopEngine()` from `/noop` | `mockPermissions()` from `/testing` |
 | `transition()` | Gone |
 
@@ -113,6 +122,7 @@ const camera = usePermission("camera", {
 - An approximate location has the status `limited`. It was `granted`.
 - `"backgroundLocation"` asks for the location first, and `"speechRecognition"` asks for the
   microphone first.
+- A list has one pre-prompt for all of its permissions. Each permission had one of its own.
 - When a list contains a blocked permission, Settings comes first, before the other dialogs.
 - `tracking` has no blocked prompt unless you set one.
 

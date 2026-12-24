@@ -1,72 +1,92 @@
 # Recipe: video call
 
-**Problem.** A video call needs the camera and the microphone. A user who allows only one of them should
-still be able to join.
+**Problem.** A video call can use the camera and the microphone. A user who allows only one of them
+should still be able to join.
 
-**Solution.** Pass both names to `usePermission`. `request()` explains once, and asks for one after the
-other. `statuses` tells which of them the call can use.
+**Solution.** Call `usePermission` once for each of them. Each one has its own explanation and its own
+answer, so a refusal of the microphone does not skip the question for the camera.
 
 ## What you'll use
 
-- [`usePermission`](../api/use-permission.md#several-permissions) with a list
+- [`usePermission`](../api/use-permission.md), once for each permission
 - [`expo-camera`](https://docs.expo.dev/versions/latest/sdk/camera/), or `react-native-permissions`
 
 ## Code
 
 ```tsx
 import { useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Button, View } from "react-native";
 import { usePermission } from "react-native-permission-handler";
 
 export function CallSetup() {
   const [isInCall, setIsInCall] = useState(false);
-  const permission = usePermission(["camera", "microphone"], {
+  const microphone = usePermission("microphone", {
     prePrompt: {
-      title: "Join with video",
-      message: "With camera and microphone, the others see and hear you.",
+      title: "Let the others hear you",
+      message: "The call uses your microphone.",
     },
   });
-  const { camera, microphone } = permission.statuses;
+  const camera = usePermission("camera", {
+    prePrompt: {
+      title: "Let the others see you",
+      message: "The call uses your camera.",
+    },
+  });
 
   if (isInCall) {
     return (
       <Call
-        sendsVideo={camera === "granted"}
-        sendsSound={microphone === "granted"}
+        sendsSound={microphone.isGranted}
+        sendsVideo={camera.isGranted}
       />
     );
   }
 
+  const join = async () => {
+    await microphone.request();
+    await camera.request();
+    setIsInCall(true);
+  };
+
   return (
     <View>
-      <Text>{camera === "granted" ? "✓" : "○"} Camera</Text>
-      <Text>{microphone === "granted" ? "✓" : "○"} Microphone</Text>
-      <Button
-        title="Join with video"
-        onPress={async () => {
-          await permission.request();
-          setIsInCall(true);
-        }}
-      />
+      <Button title="Join with video" onPress={join} />
       <Button title="Just listen" onPress={() => setIsInCall(true)} />
-      {permission.prompt}
+      {microphone.prompt}
+      {camera.prompt}
     </View>
   );
 }
 ```
 
-`request()` stops at the first refusal. Here the call starts anyway, with what the user has allowed. If
-your feature needs both, continue only when the result is `true`.
+The call starts after both answers, with what the user has allowed. If it makes no sense without sound,
+stop after a refusal: `if (!(await microphone.request())) return;`.
 
-**Gotcha:** when the camera is `blocked`, `request()` offers Settings and does not ask for the
-microphone. To ask for each one on its own, call `usePermission` twice, for example with a button for
-the camera and one for the microphone in the call.
+## When the feature needs both
+
+To record a video with sound, pass a list. `request()` explains once, and stops at the first refusal:
+
+```tsx
+import { usePermission } from "react-native-permission-handler";
+
+const recording = usePermission(["camera", "microphone"], {
+  prePrompt: {
+    title: "Record a video",
+    message: "It takes your camera and your microphone.",
+  },
+});
+```
 
 **Important:** ask for a list only when one feature needs all of it. Apple and Google want an app to ask
 when the user needs the permission, not in a list at the first start. See
 [permission requests and App Review](../guides/app-review.md).
 
+**Gotcha:** many SDKs for calls need one more permission for a Bluetooth headset on Android 12 and later.
+Ask for `"android.permission.BLUETOOTH_CONNECT"` there. `"bluetooth"` is for apps that look for new
+devices, and asks for more.
+
 ## See also
 
+- [Several permissions](../api/use-permission.md#several-permissions)
 - [Prompts](../guide/prompts.md)
 - [Testing](../guide/testing.md)

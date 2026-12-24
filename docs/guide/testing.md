@@ -1,7 +1,8 @@
 # Testing
 
 In a test there is no system dialog and no Settings app. `mockPermissions()` stands in for both. Your
-components, the prompts, and `request()` work as on a device.
+components, the prompts, and `request()` work as on a device, with a few
+[differences](#what-is-different-from-a-device).
 
 ## Example
 
@@ -74,6 +75,42 @@ Call `mockPermissions()` at the start of each test. Each call forgets what the t
 the handler of the button has finished. A handler that waits for `request()` finishes only when the
 user has answered the prompt, so the test would hang.
 
+A `Switch` cannot be pressed in a test. Change it with `fireEvent`, and let its handler return nothing,
+as in the [recipe for notifications](../recipes/notifications.md):
+
+```tsx
+import { fireEvent, screen } from "@testing-library/react-native";
+
+await fireEvent(screen.getByRole("switch"), "valueChange", true);
+```
+
+## Tests for Android
+
+Jest runs the iOS version of an app, unless its preset is one for Android. Change the platform at the
+start of a test:
+
+```tsx
+import { render, screen, userEvent } from "@testing-library/react-native";
+import { Platform } from "react-native";
+import { mockPermissions } from "react-native-permission-handler/testing";
+import { ScannerScreen } from "./scanner-screen";
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+test("lets Android users close the explanation", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  mockPermissions();
+  await render(<ScannerScreen />);
+
+  await userEvent.press(await screen.findByText("Not Now"));
+
+  const fallback = await screen.findByText("Enter the code by hand");
+  expect(fallback).toBeOnTheScreen();
+});
+```
+
 ## `mockPermissions(statuses?)`
 
 Replaces the system dialogs, the pickers, and Settings until the next call.
@@ -101,6 +138,16 @@ const permissions = mockPermissions<"health">({ health: "granted" });
 
 The status `unknown` stays until the test sets another one. Use it to look at a screen before the first
 check has finished.
+
+### What is different from a device
+
+- **The app keeps running.** iOS ends an app when the user changes most of its permissions in Settings.
+  `setStatus` changes the status of a screen that stays open. For the start after that, call
+  `mockPermissions({ camera: "granted" })` and render the screen.
+- **Nobody has to be quick.** On a device, a `request()` within half a second after a refusal resolves
+  with `false`. In a test, it starts again.
+- **`check` and `request` of a permission of your own do not run.** Test these two functions on their
+  own.
 
 ## Storybook
 

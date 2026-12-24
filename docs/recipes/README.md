@@ -17,7 +17,8 @@ option, see the [API reference](../api/).
 
 ## Several permissions
 
-- [Video call](./video-call.md): camera and microphone in one flow, with a way to join without them.
+- [Video call](./video-call.md): camera and microphone with one tap, and a call that starts with what
+  the user allows.
 - [Background location](./background-location.md): ask in two steps, and meet the rules of both
   stores.
 - [Speech recognition](./speech-recognition.md): two permissions on iOS, one on Android.

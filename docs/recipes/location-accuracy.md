@@ -58,8 +58,13 @@ export function DeliveryMap() {
 }
 ```
 
-`requestMore()` opens the dialog of Android with the question for the precise location. iOS has no such
-dialog, so it opens Settings there. The map changes when the user returns.
+On Android, `requestMore()` opens the dialog with the question for the precise location. On iOS, it
+opens Settings, where the choice lasts. The map changes when the user returns.
+
+iOS also has a dialog that gives the precise location for a short time. It needs a text of its own in
+`Info.plist`. To use it, call
+[`requestLocationAccuracy()`](https://github.com/zoontek/react-native-permissions#requestlocationaccuracy-ios-14)
+of `react-native-permissions`, and `location.check()` after it.
 
 If an approximate location is enough for your feature, treat both statuses the same, with
 `location.isGranted`.

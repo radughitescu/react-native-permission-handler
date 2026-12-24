@@ -15,6 +15,8 @@ running app was built before that.
 Expo Go contains only a part of the packages. For the others, make a
 [development build](https://docs.expo.dev/develop/development-builds/introduction/).
 
+In a test with Jest or Vitest, no package can ask. Call [`mockPermissions()`](./testing.md) at its start.
+
 ### Unknown name
 
 > "cammera" is not a known permission.
