@@ -2,6 +2,7 @@
   "name": "react-native-permission-handler",
   "version": "0.11.0",
   "description": "Ask for permissions in React Native and Expo with one call. The explanation, the system dialog, and the way through Settings are included.",
+  "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {

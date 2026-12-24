@@ -124,14 +124,14 @@ const call = usePermission(["camera", "microphone"]);
 The system remembers your answer. To be asked again, reset the permissions of the app:
 
 ```bash
-# iOS simulator
+# iOS simulator, everything except notifications
 xcrun simctl privacy booted reset all com.example.app
 
 # Android, this also deletes the data of the app
 adb shell pm clear com.example.app
 ```
 
-On an iPhone, delete the app and install it again.
+On an iPhone, and for notifications in the simulator, delete the app and install it again.
 
 ## Next steps
 
