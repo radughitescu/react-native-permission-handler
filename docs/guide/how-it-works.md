@@ -62,8 +62,8 @@ time: an answer within a second did not come from a person. On a slow phone, it 
 leads to the blocked prompt. With an Expo package, it opens at once. With `react-native-permissions` or
 React Native alone, the pre-prompt appears once more before it.
 
-**Closing the Android dialog** without an answer, with a tap next to it, is not a refusal. The next
-`request()` opens the dialog again, without the pre-prompt.
+**Closing the Android dialog** with the back button is not a refusal. The next `request()` opens the
+dialog again, without the pre-prompt.
 
 **Android 16 can lose an answer.** This is
 [a bug in React Native](https://github.com/react/react-native/issues/53887), fixed in 0.80.3, 0.81.5,
