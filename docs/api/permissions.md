@@ -155,5 +155,8 @@ export function HeartRateScreen() {
 Return `denied` while the dialog can still appear, and `blocked` when only Settings can help.
 `CheckedStatus` is [`PermissionStatus`](#permissionstatus) without `unknown`.
 
+If `check` cannot tell the two apart, as in this example, return `denied`. The library remembers a
+`blocked` from `request` until the app has access.
+
 The blocked prompt has general texts for a permission of your own. Set better ones with
 [`blockedPrompt`](./use-permission.md#promptoptions).

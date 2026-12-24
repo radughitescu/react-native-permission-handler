@@ -1,6 +1,6 @@
 import { Linking, Platform } from "react-native";
 import { FASTEST_HUMAN_ACTION_MS } from "../core/timing";
-import type { AnyPermission, CheckedStatus, PermissionStatus } from "../types";
+import type { AnyPermission, CheckedStatus, CustomPermission, PermissionStatus } from "../types";
 import {
   type ExpoFunctions,
   expoPackagesFor,
@@ -158,6 +158,34 @@ function findStep(id: string): SystemStep {
   return askedStep(id, plan, check, request);
 }
 
+const refusedByAnswer = new Set<string>();
+
+export function forgetAnswers(): void {
+  refusedByAnswer.clear();
+}
+
+function customStep(id: string, permission: CustomPermission): SystemStep {
+  return {
+    id,
+    name: permission.name,
+    dialogProof: "status",
+    mayTakeLong: true,
+    manifestNames: [],
+    async check() {
+      const status = await permission.check();
+      if (status === "denied" && refusedByAnswer.has(id)) return "blocked";
+      refusedByAnswer.delete(id);
+      return status;
+    },
+    async request() {
+      const askedAt = Date.now();
+      const status = await permission.request();
+      if (status === "blocked") refusedByAnswer.add(id);
+      return { status, sawDialog: Date.now() - askedAt >= FASTEST_HUMAN_ACTION_MS };
+    },
+  };
+}
+
 export function stepIdsOf(permission: AnyPermission): readonly string[] {
   return typeof permission === "string" ? stepsOf(permission) : [`own:${permission.name}`];
 }
@@ -175,13 +203,7 @@ export function findSteps(permission: AnyPermission): readonly SystemStep[] {
     });
     return [{ ...step, name }];
   }
-  const step = askedStep(
-    id,
-    null,
-    async () => permission.check(),
-    async () => permission.request(),
-  );
-  return [{ ...step, name, dialogProof: "status", mayTakeLong: true }];
+  return [customStep(id, permission)];
 }
 
 export async function openSystemSettings(names: readonly string[]): Promise<void> {
