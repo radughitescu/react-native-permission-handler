@@ -15,7 +15,6 @@ vi.mock("../system/load-package", async () => (await import("../../test/phone"))
 
 import { openPermission, openScreen } from "../../test/screen";
 import { contrast } from "../core/contrast";
-import type { PromptKind } from "../core/prompt-texts";
 import { configurePermissions, resetConfig } from "../flow/config";
 import { forgetEverything } from "../flow/reset";
 import { DefaultPrompt } from "./default-prompt";
@@ -37,7 +36,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-function open(kind: PromptKind) {
+function open({ dismissLabel }: { dismissLabel?: string } = { dismissLabel: "No" }) {
   const confirm = vi.fn();
   const dismiss = vi.fn();
   const onNeverShown = vi.fn();
@@ -45,14 +44,12 @@ function open(kind: PromptKind) {
     title: "Title",
     message: "Message",
     confirmLabel: "Yes",
-    dismissLabel: "No",
+    dismissLabel,
     permissions: ["camera"],
     confirm,
     dismiss,
   };
-  const screen = openScreen(
-    <DefaultPrompt kind={kind} prompt={prompt} onNeverShown={onNeverShown} />,
-  );
+  const screen = openScreen(<DefaultPrompt prompt={prompt} onNeverShown={onNeverShown} />);
   const find = (type: string) => screen.root.root.findAll((node) => String(node.type) === type);
   return { ...screen, find, confirm, dismiss, onNeverShown };
 }
@@ -84,28 +81,24 @@ function backgroundBehind(node: ReactTestInstance): number {
 }
 
 describe("the default prompt", () => {
-  it.each(["prePrompt", "blockedPrompt"] as const)(
-    "offers both ways on Android: %s",
-    async (kind) => {
-      useAndroid();
-      const screen = open(kind);
-      expect(screen.texts()).toEqual(["Title", "Message", "Yes", "No"]);
-      await screen.tap("Yes");
-      expect(screen.confirm).toHaveBeenCalledTimes(1);
-      await screen.tap("No");
-      await screen.pressBack();
-      expect(screen.dismiss).toHaveBeenCalledTimes(2);
-    },
-  );
+  it("has a button for each answer, and closes with the back button", async () => {
+    useAndroid();
+    const screen = open();
+    expect(screen.texts()).toEqual(["Title", "Message", "Yes", "No"]);
+    await screen.tap("Yes");
+    expect(screen.confirm).toHaveBeenCalledTimes(1);
+    await screen.tap("No");
+    await screen.pressBack();
+    expect(screen.dismiss).toHaveBeenCalledTimes(2);
+  });
 
-  it("offers one way before the system dialog of iOS, both ways afterwards", () => {
-    expect(open("prePrompt").texts()).toEqual(["Title", "Message", "Yes"]);
-    expect(open("blockedPrompt").texts()).toEqual(["Title", "Message", "Yes", "No"]);
+  it("has a single button without a label for the other one", () => {
+    expect(open({}).texts()).toEqual(["Title", "Message", "Yes"]);
   });
 
   it.each(["light", "dark", null])("is readable in the color scheme %s", (scheme) => {
     reactNative.useColorScheme.mockReturnValue(scheme);
-    const screen = open("blockedPrompt");
+    const screen = open();
     for (const text of ["Title", "Message", "Yes", "No"]) {
       const node = textNode(screen, text);
       expect(contrast(colorOf(node, "color"), backgroundBehind(node)), text).toBeGreaterThan(4.5);
@@ -115,7 +108,7 @@ describe("the default prompt", () => {
   it("follows the color scheme", () => {
     const cardIn = (scheme: string) => {
       reactNative.useColorScheme.mockReturnValue(scheme);
-      return backgroundBehind(textNode(open("blockedPrompt"), "Title"));
+      return backgroundBehind(textNode(open(), "Title"));
     };
     expect(contrast(cardIn("light"), 0xffffffff)).toBeLessThan(1.2);
     expect(contrast(cardIn("dark"), 0xff000000)).toBeLessThan(1.4);
@@ -123,21 +116,21 @@ describe("the default prompt", () => {
 
   it.each(["#FFD400", "#7A1FA2"])("stays readable with the accent color %s", (accentColor) => {
     configurePermissions({ accentColor });
-    const label = textNode(open("prePrompt"), "Yes");
+    const label = textNode(open(), "Yes");
     const background = backgroundBehind(label);
     expect(background).toBe(reactNative.processColor(accentColor));
     expect(contrast(colorOf(label, "color"), background)).toBeGreaterThan(4.5);
   });
 
   it("does not turn the phone", () => {
-    const [modal] = open("prePrompt").find("Modal");
+    const [modal] = open().find("Modal");
     expect(modal?.props.supportedOrientations).toEqual(
       expect.arrayContaining(["portrait", "portrait-upside-down", "landscape"]),
     );
   });
 
   it("can be used with a screen reader and with large text", () => {
-    const screen = open("blockedPrompt");
+    const screen = open();
     expect(textNode(screen, "Title").props.accessibilityRole).toBe("header");
     expect(screen.find("Pressable").map((node) => node.props.accessibilityRole)).toEqual([
       "button",
@@ -158,7 +151,7 @@ describe("a modal that iOS does not show", () => {
   beforeEach(() => vi.stubEnv("NODE_ENV", "development"));
 
   it("is opened again after a second, three times in all", async () => {
-    const screen = open("prePrompt");
+    const screen = open();
     const seen = new Set<ReactTestInstance | undefined>();
     for (let second = 0; second < 3; second += 1) {
       const modal = modalOf(screen);
@@ -175,7 +168,7 @@ describe("a modal that iOS does not show", () => {
   });
 
   it.each(["onOrientationChange", "onShow"])("is left alone once iOS sends %s", async (event) => {
-    const screen = open("prePrompt");
+    const screen = open();
     await passMoments(1);
     const modal = modalOf(screen);
     await act(async () => modal?.props[event]());
@@ -185,7 +178,7 @@ describe("a modal that iOS does not show", () => {
   });
 
   it("is left alone when JavaScript was busy while iOS showed it", async () => {
-    const screen = open("prePrompt");
+    const screen = open();
     const modal = modalOf(screen);
     await pass(5_000);
     await act(async () => modal?.props.onShow());
@@ -195,7 +188,7 @@ describe("a modal that iOS does not show", () => {
   });
 
   it("is not given up while the app is in the background", async () => {
-    const screen = open("prePrompt");
+    const screen = open();
     await act(async () => setAppState("background"));
     await pass(60_000);
     expect(screen.onNeverShown).not.toHaveBeenCalled();
@@ -204,7 +197,7 @@ describe("a modal that iOS does not show", () => {
   it.each(["android", "test"])("is no topic on Android and in tests: %s", async (place) => {
     if (place === "android") useAndroid();
     else vi.stubEnv("NODE_ENV", "test");
-    const screen = open("prePrompt");
+    const screen = open();
     await passMoments(10);
     expect(screen.onNeverShown).not.toHaveBeenCalled();
   });
@@ -229,7 +222,7 @@ describe("a modal that iOS does not show", () => {
 
 it("shows on both buttons that they are pressed", () => {
   useAndroid();
-  const buttons = open("prePrompt").find("Pressable");
+  const buttons = open().find("Pressable");
   expect(buttons).toHaveLength(2);
   for (const button of buttons) {
     expect(styleOf(button, true)).not.toEqual(styleOf(button));

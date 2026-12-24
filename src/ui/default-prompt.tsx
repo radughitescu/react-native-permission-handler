@@ -12,7 +12,6 @@ import {
   useColorScheme,
 } from "react-native";
 import { readableOn } from "../core/contrast";
-import type { PromptKind } from "../core/prompt-texts";
 import { readConfig } from "../flow/config";
 import { watchForeground } from "../flow/foreground";
 import { reportMistake } from "../system/warn-once";
@@ -72,17 +71,15 @@ function useOpenedModal(permissions: readonly string[], onNeverShown: () => void
 }
 
 interface DefaultPromptProps {
-  kind: PromptKind;
   prompt: PromptProps;
   onNeverShown: () => void;
 }
 
-export function DefaultPrompt({ kind, prompt, onNeverShown }: DefaultPromptProps) {
+export function DefaultPrompt({ prompt, onNeverShown }: DefaultPromptProps) {
   const { title, message, confirmLabel, dismissLabel, permissions, confirm, dismiss } = prompt;
   const { attempt, markAsShown } = useOpenedModal(permissions, onNeverShown);
   const theme = THEMES[useColorScheme() === "dark" ? "dark" : "light"];
   const accent = readConfig().accentColor ?? theme.accent;
-  const hasDismissButton = kind === "blockedPrompt" || Platform.OS !== "ios";
 
   return (
     <Modal
@@ -116,7 +113,7 @@ export function DefaultPrompt({ kind, prompt, onNeverShown }: DefaultPromptProps
               {confirmLabel}
             </Text>
           </Pressable>
-          {hasDismissButton ? (
+          {dismissLabel ? (
             <Pressable
               accessibilityRole="button"
               onPress={dismiss}

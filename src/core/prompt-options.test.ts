@@ -5,11 +5,15 @@ import { resolvePrompt } from "./prompt-options";
 const TEXTS = { title: "Scan codes", message: "The camera reads the code." };
 const render = () => null;
 
-function prePrompt(own?: PermissionOptions["prePrompt"], shared?: PermissionsConfig["prePrompt"]) {
+function prePrompt(
+  own?: PermissionOptions["prePrompt"],
+  shared?: PermissionsConfig["prePrompt"],
+  os = "android",
+) {
   return resolvePrompt("prePrompt", own, shared, {
     permissions: ["camera"],
     steps: ["camera"],
-    os: "ios",
+    os,
   });
 }
 
@@ -33,6 +37,18 @@ describe("the pre-prompt", () => {
       confirmLabel: "Continue",
       dismissLabel: "Not Now",
     });
+  });
+
+  it("has one button on iOS, whatever the options say", () => {
+    const later = { dismissLabel: "Later" };
+    expect(prePrompt(TEXTS, undefined, "ios")).toEqual({ ...TEXTS, confirmLabel: "Continue" });
+    expect(prePrompt({ ...TEXTS, ...later }, later, "ios")?.dismissLabel).toBeUndefined();
+    expect(prePrompt({ render }, later, "ios")?.dismissLabel).toBeUndefined();
+  });
+
+  it.each(["android", "web"])("has a button to close it on %s", (os) => {
+    expect(prePrompt(TEXTS, undefined, os)?.dismissLabel).toBe("Not Now");
+    expect(prePrompt(TEXTS, { dismissLabel: "Later" }, os)?.dismissLabel).toBe("Later");
   });
 
   it("opens with a render function of the hook alone", () => {

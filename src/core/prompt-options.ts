@@ -39,7 +39,8 @@ export function resolvePrompt(
 
   if (kind === "prePrompt") {
     const hasTexts = prompt.title !== "" && prompt.message !== "";
-    return hasTexts || options.render ? prompt : null;
+    if (!hasTexts && !options.render) return null;
+    return os === "ios" ? { ...prompt, dismissLabel: undefined } : prompt;
   }
   const hasSettings = os === "ios" || os === "android";
   const isUnwanted = app === false || !hasSettings || steps.every((step) => step === "tracking");

@@ -70,9 +70,10 @@ interface ButtonLabels {
   dismissLabel?: string;
 }
 
-export interface PromptTexts extends Required<ButtonLabels> {
+export interface PromptTexts extends ButtonLabels {
   title: string;
   message: string;
+  confirmLabel: string;
 }
 
 export interface PromptProps extends PromptTexts {

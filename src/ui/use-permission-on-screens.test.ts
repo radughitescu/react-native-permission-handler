@@ -439,11 +439,13 @@ describe("a prompt of the app", () => {
       null,
       show(prompt.title),
       createElement("Pressable", { onPress: prompt.confirm }, prompt.confirmLabel),
-      createElement("Pressable", { onPress: prompt.dismiss }, prompt.dismissLabel),
+      prompt.dismissLabel &&
+        createElement("Pressable", { onPress: prompt.dismiss }, prompt.dismissLabel),
     );
   }
 
   it("gets the texts, the permissions, and the two answers", async () => {
+    phone = new Phone("android", "react-native-permissions");
     const render = vi.fn(renderCard);
     const camera = openPermission("camera", { prePrompt: { ...texts, render } });
     const answer = await camera.request();
@@ -459,14 +461,14 @@ describe("a prompt of the app", () => {
     expect(camera.texts()).toEqual([]);
   });
 
-  it("can be the look of every prompt, with the texts of the hook", async () => {
+  it("can be the look of every prompt, with one button before the dialog of iOS", async () => {
     configurePermissions({
       prePrompt: { render: renderCard },
       blockedPrompt: { render: renderCard },
     });
     const camera = openPermission("camera", withPrePrompt);
     await camera.request();
-    expect(camera.texts()).toEqual(["Scan codes", "Continue", "Not Now"]);
+    expect(camera.texts()).toEqual(["Scan codes", "Continue"]);
     await camera.tap("Continue");
     await phone.refuse();
     await pass(1_000);

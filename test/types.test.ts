@@ -6,7 +6,7 @@ const IMPORTS = `
   import { Button } from "react-native";
   import {
     type CustomPermission, type ExpoPermission, PermissionGate, type PermissionStatus,
-    checkPermission, configurePermissions, requestPermission, usePermission,
+    type PromptProps, checkPermission, configurePermissions, requestPermission, usePermission,
   } from "react-native-permission-handler";
   import { mockPermissions } from "react-native-permission-handler/testing";
 `;
@@ -44,6 +44,13 @@ const GOOD = `
     accentColor: "#0057b8",
     blockedPrompt: (permissions) => ({ title: permissions.join(" and ") }),
   });
+  const Sheet = ({ confirmLabel, dismissLabel, confirm, dismiss }: PromptProps) => (
+    <>
+      <Button title={confirmLabel} onPress={confirm} />
+      {dismissLabel && <Button title={dismissLabel} onPress={dismiss} />}
+    </>
+  );
+  configurePermissions({ prePrompt: { render: Sheet }, blockedPrompt: { render: Sheet } });
   mockPermissions({ camera: "granted" }).setAnswer("photos", "blocked");
   mockPermissions<"health">({ health: "denied" }).setStatus("health", "granted");
   export const gate = <PermissionGate permission="camera" fallback={null}>{null}</PermissionGate>;
@@ -64,6 +71,10 @@ const BAD: ReadonlyArray<[code: string, message: RegExp]> = [
   [`usePermission("camera", { prePrompt: { title: "", message: "", render: 5 } });`, /'number'/],
   [`usePermission("camera", { prePrompt: { title: "", message: "", text: "" } });`, /'text'/],
   [`usePermission("camera", { prePrompt: true });`, /true/],
+  [
+    "export const Sheet = ({ dismissLabel }: PromptProps) => <Button title={dismissLabel} />;",
+    /'undefined'.*'string'/,
+  ],
   [`const isGranted: boolean = checkPermission("camera");`, /Promise/],
   [`requestPermission("camera") === "granted";`, /no overlap/],
   [`usePermission("camera").status === "allowed";`, /"allowed"/],

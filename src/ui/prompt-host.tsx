@@ -20,12 +20,12 @@ export function PromptHost({
   useEffect(() => slot.addHost(host), [slot, host]);
 
   if (!open) return null;
-  const { key, kind, confirm, dismiss, skip } = open;
+  const { key, confirm, dismiss, skip } = open;
   const { render, ...texts } = open.prompt;
   const prompt = { ...texts, permissions, confirm, dismiss };
   return render ? (
     <CustomPrompt key={key} render={render} prompt={prompt} />
   ) : (
-    <DefaultPrompt key={key} kind={kind} prompt={prompt} onNeverShown={skip} />
+    <DefaultPrompt key={key} prompt={prompt} onNeverShown={skip} />
   );
 }

@@ -68,7 +68,7 @@ changes only when a status changes.
 | `title` | `string` | The heading of the prompt. |
 | `message` | `string` | One or two sentences below the heading. |
 | `confirmLabel` | `string` | The button that goes on. By default "Continue" on the pre-prompt, and "Open Settings" on the blocked prompt. |
-| `dismissLabel` | `string` | The button that closes the prompt, by default "Not Now". On iOS, the default pre-prompt does not have this button, because Apple does not want one. |
+| `dismissLabel` | `string` | The button that closes the prompt, by default "Not Now". On iOS, the pre-prompt does not have this button, because Apple does not want one. |
 | `render` | `(prompt: PromptProps) => ReactNode` | Shows a prompt of your own instead of the default one. It receives [`PromptProps`](#promptprops) and can use hooks. |
 
 ### `PrePromptOptions`
@@ -84,12 +84,14 @@ The same as [`PromptOptions`](#promptoptions), but `title` and `message` are req
 | `confirm` | `() => void` | Goes on to the system dialog or to Settings. |
 | `dismiss` | `() => void` | Closes the prompt. `request()` resolves with `false`. |
 
-It also has the texts: `title`, `message`, `confirmLabel`, and `dismissLabel`. For examples, see
+It also has the texts: `title`, `message`, `confirmLabel`, and `dismissLabel`. `dismissLabel` is
+`undefined` in the pre-prompt on iOS, where Apple wants a single button. For examples, see
 [Prompts](../guide/prompts.md#your-own-look).
 
 ### `PromptTexts`
 
-The four texts of a prompt: `title`, `message`, `confirmLabel`, and `dismissLabel`.
+The texts of a prompt: `title`, `message`, `confirmLabel`, and `dismissLabel`, which can be
+`undefined`.
 
 ## Several permissions
 

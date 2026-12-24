@@ -50,7 +50,7 @@ After a refusal, it gives the same advice as Apple:
 
 | Rule | iOS | Android |
 |------|-----|---------|
-| Buttons of the default pre-prompt | "Continue" only | "Continue" and "Not Now", and the back button closes it |
+| Buttons of the pre-prompt | "Continue" only | "Continue" and "Not Now", and the back button closes it |
 | After a refusal in the system dialog | Nothing opens. `request()` resolves with `false`. | The same |
 | When the user comes back to the feature | The blocked prompt offers Settings. | The pre-prompt and the dialog appear again. After the second refusal, the blocked prompt offers Settings. |
 | Opening Settings | The public settings page of the app | The settings page of the app |
@@ -80,8 +80,8 @@ A development build also warns when the button of a pre-prompt says "Allow" on i
 
 ## If you change the prompts
 
-- **A pre-prompt of your own** needs a single button on iOS. Leave the button for `dismiss()` out there,
-  as in [this example](../guide/prompts.md#your-own-look).
+- **A pre-prompt of your own** needs a single button on iOS, and no other way to close it. It gets no
+  `dismissLabel` there, so that [one component](../guide/prompts.md#your-own-look) can fit both systems.
 - **No pre-prompt at all** is fine for both stores when a tap already makes the reason clear, such as a
   tap on "Scan ticket".
 - **A second question right after a refusal** is what Apple rejects. When `request()` resolves with

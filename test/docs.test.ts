@@ -19,7 +19,6 @@ declare global {
   const Altitude: Component;
   const AltitudeIsUnknown: Component;
   const AreaMap: Component;
-  const BottomSheet: Component<{ onClose: () => void; children: ReactNode }>;
   const Call: Component<{ sendsVideo: boolean; sendsSound: boolean }>;
   const Card: Component<{ title: string; text: string; children: ReactNode }>;
   const ConnectLater: Component;
@@ -28,9 +27,7 @@ declare global {
   const DeviceList: Component;
   const EnterCodeByHand: Component;
   const EnterEmailAddress: Component;
-  const Heading: Component<{ children: ReactNode }>;
   const HeartRate: Component;
-  const Paragraph: Component<{ children: ReactNode }>;
   const PhotoGrid: Component;
   const PhotosAreOff: Component;
   const PrimaryButton: Component<{ title: string; onPress: () => void }>;

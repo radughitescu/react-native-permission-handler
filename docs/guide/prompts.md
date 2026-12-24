@@ -77,26 +77,31 @@ configurePermissions({ accentColor: "#7a3cff" });
 `render` replaces a default prompt with a component of yours. It receives the texts and two functions:
 
 ```tsx
+import { Modal } from "react-native";
 import { type PromptProps, configurePermissions } from "react-native-permission-handler";
 
-function PermissionSheet({ title, message, confirmLabel, dismissLabel, confirm, dismiss }: PromptProps) {
+function PermissionModal({ title, message, confirmLabel, dismissLabel, confirm, dismiss }: PromptProps) {
   return (
-    <BottomSheet onClose={dismiss}>
-      <Heading>{title}</Heading>
-      <Paragraph>{message}</Paragraph>
-      <PrimaryButton title={confirmLabel} onPress={confirm} />
-      <SecondaryButton title={dismissLabel} onPress={dismiss} />
-    </BottomSheet>
+    <Modal transparent onRequestClose={dismiss}>
+      <Card title={title} text={message}>
+        <PrimaryButton title={confirmLabel} onPress={confirm} />
+        {dismissLabel && <SecondaryButton title={dismissLabel} onPress={dismiss} />}
+      </Card>
+    </Modal>
   );
 }
 
 configurePermissions({
-  blockedPrompt: { render: PermissionSheet },
+  prePrompt: { render: PermissionModal },
+  blockedPrompt: { render: PermissionModal },
 });
 ```
 
 - `confirm()` opens the system dialog from the pre-prompt, and Settings from the blocked prompt.
 - `dismiss()` closes the prompt, and `request()` resolves with `false`.
+- `dismissLabel` is not set in the pre-prompt on iOS. Apple wants
+  [a single button](../guides/app-review.md#what-apple-asks-for) there, and no other way to close it.
+- `onRequestClose` is the back button of Android.
 - The component mounts when the prompt opens and unmounts when it closes, so it can use hooks.
 
 For a single screen, pass `render` in the options of `usePermission` or `PermissionGate`. It does not
@@ -133,24 +138,6 @@ export function MicrophoneBanner({ startRecording }: { startRecording: () => voi
 }
 ```
 
-**Important:** a pre-prompt of your own needs a single button on iOS, and a way to cancel on Android:
-
-```tsx
-import { Platform } from "react-native";
-import { type PromptProps, configurePermissions } from "react-native-permission-handler";
-
-function Explanation({ title, message, confirmLabel, dismissLabel, confirm, dismiss }: PromptProps) {
-  return (
-    <Card title={title} text={message}>
-      <PrimaryButton title={confirmLabel} onPress={confirm} />
-      {Platform.OS === "android" && <SecondaryButton title={dismissLabel} onPress={dismiss} />}
-    </Card>
-  );
-}
-
-configurePermissions({ prePrompt: { render: Explanation } });
-```
-
 ## Prompts and other modals
 
 iOS shows one modal at a time. When your screen has a modal open, render `prompt` inside of it:
@@ -175,6 +162,9 @@ export function PhotoSheet({ isOpen, addPhotos }: { isOpen: boolean; addPhotos: 
   );
 }
 ```
+
+When the tap closes your modal first, `prompt` can stay outside of it. The prompt then opens as soon as
+the modal is gone.
 
 ## Without prompts
 
